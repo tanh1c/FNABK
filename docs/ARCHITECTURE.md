@@ -77,6 +77,11 @@ Update: each building can spend two Scrap to expand its in-memory storage to 16 
 ## Rojo file mapping
 The `default.project.json` maps `src/shared` into `ReplicatedStorage/FNABKShared`, `src/server` into `ServerScriptService/FNABKServer`, and `src/client` into `StarterPlayer/StarterPlayerScripts/FNABKClient`. Do not create two sources of truth for any path. Studio-built map models can be stored as `.rbxm/.rbxmx` files under `assets/models` and reviewed as authored assets; avoid editing the same synced script in Studio and filesystem.
 
+Sprint 3 additions and decompositions (CR-020):
+- **Shared (`src/shared`):** `AudioCatalog.luau` (pure-Luau cue catalog using local `rbxasset://sounds/*` assets for `SURV-12`).
+- **Server (`src/server`):** `MedkitService.luau` decomposed into `PickupVisuals.luau`, `BaseDefenseService.luau`, `FirearmService.luau`, and `SupplyDropService.luau`, preserving the public `MedkitService.Start` contract and snapshot/restore schemas.
+- **Client (`src/client`):** `AudioController.client.luau` (`SoundService` `FNABKMaster` / `FNABKSFX` / `FNABKAmbience` / `FNABKUI` + `FNABKAudioBus`, `FNABKReducedFlash` accessibility), `MainMenu.client.luau` (Title/Briefing/Audio & Settings/Controls tabs, `F4` toggle, non-blocking initial overview camera), and `PartyHud.client.luau` (squad status HUD), alongside updated `RescueResults.client.luau` and `Bootstrap.client.luau`.
+
 ## Trust boundary
 
 `SurvivorHealth` is a server-only shared hit path for baton and prototype pistol targets (SURV-13). It tracks prototype survivor health as model attributes and schedules one recovery on incapacitation; clients cannot choose damage. The current pose assumes anchored graybox students. The 60-second timer is not yet persisted or tied to session pause, and self-defense and survivor interactions remain unimplemented.
