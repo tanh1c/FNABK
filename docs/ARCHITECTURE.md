@@ -91,6 +91,10 @@ Sprint 5 additions (CR-022):
 Sprint 6–7 additions (CR-023 / CR-024):
 - **Client (`src/client`):** `ImpactFrames.client.luau` (pre-allocated 24-ray peripheral radial speed-line impact frames), alongside `AnimationConstraint` + `Motor6D` support for deep crouch (`CrouchVisual.client.luau`), 3-hit UBG-style Baton combo with micro hitstop (`CombatAnimation.client.luau`), `CombatService` `CombatVFX` broadcast, and `WorldVFX.client.luau` dual-layered Baton trails, star-cross clash flares, jagged lightning bolts, pooled ballistic sparks/debris, and double concentric ground shockwaves.
 
+Sprint 8 additions (CR-025):
+- **Shared (`src/shared`):** `AnimationCurves.luau` (pure-Luau easing, spring-damping, Baton combo, firearm recoil/reload, flinch, enemy attack lunge, and stride wave curves).
+- **Client (`src/client`):** `PoseComposer.luau` (unified single-pass `PreSimulation` character pose compositor across `AnimationConstraint` and `Motor6D` rigs with layer priority, `upperBodyMask`, `suppressLowerLayers`, and `CameraOffset` blending), `InteractionAnimation.client.luau` (firearm aim/recoil/reload, crate carry/push, UV/Scanner gestures, Medkit/Bandage self-heal, prompt holds/taps, and replicated Downed/Eliminated poses), and `NpcAnimator.client.luau` (60 FPS client-side root smoothing and zero-pop FK limb/bone animation for `Mimic`, `Student`, `Creature`, and `Machine` NPCs), alongside upgraded `CrouchVisual.client.luau` and `CombatAnimation.client.luau`.
+
 ## Trust boundary
 
 `SurvivorHealth` is a server-only shared hit path for baton and prototype pistol targets (SURV-13). It tracks prototype survivor health as model attributes and schedules one recovery on incapacitation; clients cannot choose damage. The current pose assumes anchored graybox students. The 60-second timer is not yet persisted or tied to session pause, and self-defense and survivor interactions remain unimplemented.

@@ -270,3 +270,15 @@
   - `src/client/WorldVFX.client.luau`: Added dual-layered `FNABKBatonCoreTrail` / `FNABKBatonRibbonTrail` + `FNABKBatonGlow`, 5-segment curved double-layered slash crescents, 4-point anisotropic star-cross clash flare, procedural jagged lightning bolts (`Beam`s on impact & UV stun), pooled `Heartbeat` ballistic molten sparks & tumbling ground debris cubes, and double concentric ground shockwaves.
   - `src/client/ImpactFrames.client.luau`: Added pre-allocated 24-ray peripheral radial speed-lines (`DisplayOrder = 22`) for heavy finishers and Combo 3 slams, suppressed when `FNABKReducedFlash` is enabled.
 - Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
+
+## CR-025 — Sprint 8: Unified Player PoseComposer & 60 FPS Procedural NPC Kinematics
+
+- Date: 2026-12-01
+- Context: Independent `PreSimulation` scripts risked joint-stacking conflicts on shared `Waist`/`Shoulder` joints, interaction states (firearms, gadgets, healing, prompts, downed/eliminated) lacked procedural animation when `enablePrivateCustomAnimations = false`, and NPCs/enemies updated at 10 Hz (`0.1s` `PivotTo`) with anchored T-pose limbs.
+- Changes:
+  - `src/shared/AnimationCurves.luau` & `tests/AnimationCurves.check.luau`: Added pure-Luau easing, damping, combat combo, firearm recoil/reload, flinch, enemy lunge, and stride wave curves (`19/19` Lune pure checks).
+  - `src/client/PoseComposer.luau`: Added single-pass `PreSimulation` layer compositor supporting both `AnimationConstraint` and `Motor6D` rigs with priority ordering, `upperBodyMask`, `suppressLowerLayers`, and `CameraOffset` blending.
+  - `src/client/CrouchVisual.client.luau` & `src/client/InteractionAnimation.client.luau`: Added subtle breathing idle, sprint lean/drive, turn-banking, landing squash/rebound, rhythmic stealth crouch-walk, firearm aim/recoil/3-stage reload, crate carry/push, UV/Scanner/Medkit/Bandage/prompt animations, and replicated Downed/Eliminated poses.
+  - `src/client/CombatAnimation.client.luau`: Refactored onto `PoseComposer` with `"override"` Baton guard stance, `0.07s` combo cross-fading, full-body lunge, `RightWrist` whip-snap, `LeftShoulder`/`LeftElbow` counterbalance, confirmed-hit hitstop shudder, and `"HitFlinch"`.
+  - `src/server/{AmbushCreature,PatrolMachine,MimicController,WaveService,SurvivorDefense,MimicAppearancePreview}.luau` & `src/client/NpcAnimator.client.luau`: Added lightweight `EnemyWindup` / `EnemyAttackSeq` attributes, removed rough server `head.CFrame` twitch, and added 60 FPS client-side root smoothing + zero-pop FK animation across R15/R6 `Motor6D` sub-models, skinned `Bone`s, and native graybox limbs (160-stud distance culled, server `PrimaryPart` hitboxes unchanged).
+- Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
