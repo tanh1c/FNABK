@@ -22,3 +22,14 @@ Thumbs.db
 !.env.example
 *.cookie
 *.token
+
+# Roblox places anywhere in the tree (never commit binary places or lock files)
+**/*.rbxl
+**/*.rbxlx
+**/*.rbxl.lock
+**/*.rbxlx.lock
+# Course/presentation binaries stay local
+*.pptx
+*.pdf
+!FIVE_NIGHTS_AT_BÁCH_KHOA_CC02____GROUP_07/**/*.pdf
+docs/presentation-review-*/

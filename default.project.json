@@ -4,31 +4,37 @@
     "$className": "DataModel",
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
+      "$ignoreUnknownInstances": true,
       "FNABKShared": {
         "$path": "src/shared"
       }
     },
     "ServerScriptService": {
       "$className": "ServerScriptService",
+      "$ignoreUnknownInstances": true,
       "FNABKServer": {
         "$path": "src/server"
       }
     },
     "StarterPlayer": {
       "$className": "StarterPlayer",
+      "$ignoreUnknownInstances": true,
       "StarterCharacterScripts": {
         "$className": "StarterCharacterScripts",
+        "$ignoreUnknownInstances": true,
         "$path": "src/character"
       },
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
+        "$ignoreUnknownInstances": true,
         "FNABKClient": {
           "$path": "src/client"
         }
       }
     },
     "Workspace": {
-      "$className": "Workspace"
+      "$className": "Workspace",
+      "$ignoreUnknownInstances": true
     }
   }
 }

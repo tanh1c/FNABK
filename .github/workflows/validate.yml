@@ -14,8 +14,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for p in README.md AGENTS.md rokit.toml default.project.json docs/GDD.md docs/ACCEPTANCE.md docs/ARCHITECTURE.md docs/SETUP.md docs/WORKFLOW.md docs/archive/A01_GDD.md docs/archive/A01_ACCEPTANCE.md src/shared/GameConfig.luau; do test -s "$p" || { echo "Missing: $p"; exit 1; }; done
+          for p in README.md AGENTS.md rokit.toml stylua.toml selene.toml default.project.json campus-tools.project.json docs/GDD.md docs/ACCEPTANCE.md docs/ARCHITECTURE.md docs/SETUP.md docs/WORKFLOW.md docs/archive/A01_GDD.md docs/archive/A01_ACCEPTANCE.md src/shared/GameConfig.luau; do test -s "$p" || { echo "Missing: $p"; exit 1; }; done
           python3 -m json.tool default.project.json >/dev/null
+          python3 -m json.tool campus-tools.project.json >/dev/null
           python3 - <<'PY'
           from pathlib import Path
           content=Path("docs/ACCEPTANCE.md").read_text(encoding="utf-8-sig")
@@ -27,3 +28,24 @@ jobs:
           assert "five-day" in spec.lower() or "five day" in spec.lower()
           print("Structure and survival design traceability OK. Roblox Studio gameplay NOT tested.")
           PY
+
+  toolchain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rokit toolchain (rojo, lune, selene, stylua from rokit.toml)
+        uses: rojo-rbx/setup-rokit@v0.1.2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build place with Rojo (no Studio, no upload)
+        run: rojo build default.project.json -o /tmp/fnabk-ci.rbxl
+      - name: Pure-logic checks (Lune, headless)
+        run: lune run tools/run_pure_tests.luau
+      - name: No external URLs in shipped source
+        shell: bash
+        run: |
+          set -euo pipefail
+          ! grep -rnE "https?://" src/
+      - name: Lint with Selene
+        run: selene src

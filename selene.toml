@@ -1,0 +1,15 @@
+std = "roblox"
+
+# Lint scope is `selene src` (see .github/workflows/validate.yml). The repo deliberately uses compact one-line guards
+# (`if x then return end`), so purely stylistic rules are silenced; correctness rules (undefined_variable,
+# unscoped_variables, roblox_incorrect_*, etc.) stay at their defaults.
+# The remaining `allow` entries are Luau-vs-Lua5.1 false positives in selene's stdlib model
+# (assert(cond) with one argument is valid Luau) or intentional patterns; revisit when Luau support in selene improves.
+[rules]
+multiple_statements = "allow"
+shadowing = "allow"
+parenthese_conditions = "allow"
+unused_variable = "allow"
+incorrect_standard_library_use = "allow"
+mismatched_arg_count = "allow"
+if_same_then_else = "allow"

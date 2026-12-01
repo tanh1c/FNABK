@@ -1,0 +1,13 @@
+{
+  "name": "FNABK-CampusTools",
+  "tree": {
+    "$className": "DataModel",
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "$ignoreUnknownInstances": true,
+      "FNABKCampusBuilders": {
+        "$path": "tools/campus-builders"
+      }
+    }
+  }
+}

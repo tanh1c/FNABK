@@ -1,3 +1,4 @@
+--!strict
 -- Server controls classroom doors and workshop shutters in the selected campus model.
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")

@@ -1,3 +1,4 @@
+--!strict
 -- Server controls the occasional flicker of the existing roadside lamps.
 local Workspace = game:GetService("Workspace")
 
