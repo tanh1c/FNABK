@@ -68,6 +68,7 @@ local targetRoots: { Instance? } = {
 	Workspace:FindFirstChild("FNABK_Campus_PixelBuildings_PhaseC_v6"),
 	ServerStorage:FindFirstChild("FNABK_Marketplace_Roster_Gallery_20261104"),
 	ServerStorage:FindFirstChild("FNABK_UserStarterTools_20261104"),
+	ServerStorage:FindFirstChild("FNABK_UserAssetLibrary_20261104"),
 }
 
 local totalClearedSounds = 0

@@ -123,22 +123,46 @@ local function computeMetrics(samples: { number }, count: number): (number, numb
 	return avgFps, p5Fps, minFps, maxFrameMs
 end
 
-local function countActiveEnemies(): number
-	local waveFolder = Workspace:FindFirstChild("FNABKWaveEnemies")
+local ENEMY_TYPES: { [string]: boolean } = {
+	Mimic = true,
+	Creature = true,
+	Machine = true,
+}
+
+local function countEnemiesInContainer(container: Instance?): number
+	if not container then
+		return 0
+	end
 	local count = 0
-	for _, descendant in ipairs(Workspace:GetDescendants()) do
-		if descendant:IsA("Model") then
-			local isWaveEnemy = waveFolder ~= nil and descendant.Parent == waveFolder
-			if
-				isWaveEnemy
-				or descendant:GetAttribute("FNABKEnemyType") ~= nil
-				or ENEMY_NAMES[descendant.Name] == true
-			then
-				count += 1
+	for _, child in ipairs(container:GetChildren()) do
+		if child:IsA("Model") then
+			local npcType = child:GetAttribute("NPCType")
+			local isEnemy = (typeof(npcType) == "string" and ENEMY_TYPES[npcType] == true)
+				or ENEMY_NAMES[child.Name] == true
+			if isEnemy then
+				local enemyState = child:GetAttribute("EnemyState")
+				local mimicState = child:GetAttribute("MimicState")
+				if enemyState ~= "Defeated" and mimicState ~= "Defeated" then
+					count += 1
+				end
 			end
 		end
 	end
 	return count
+end
+
+local function countActiveEnemies(): number
+	local total = 0
+	local graybox = Workspace:FindFirstChild("FNABKGraybox")
+	if graybox then
+		total += countEnemiesInContainer(graybox)
+		total += countEnemiesInContainer(graybox:FindFirstChild("WaveAttackers"))
+	end
+	local waveTest = Workspace:FindFirstChild("WaveTest")
+	if waveTest then
+		total += countEnemiesInContainer(waveTest:FindFirstChild("WaveAttackers"))
+	end
+	return total
 end
 
 local function countFxParts(): number

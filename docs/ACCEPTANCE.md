@@ -42,6 +42,30 @@ The user selected the new direction; [CR-014](DECISIONS.md) records its relation
 ### 2. Prior Solo Studio Partial Visual Smoke Checks (NOT Full SURV Acceptance)
 - **Sprint 6–9 visual & combat smoke checks:** Verified `AnimationConstraint` / `Motor6D` crouch and 3-hit Baton combo rendering, 3D combat VFX, `PoseComposer` layering, `NpcAnimator` root smoothing, multi-part weapon/gadget attachments, and world-space `EnemyHealthBar` display in isolated Solo Studio sessions. These checks did **not** test full 5-day survival progression, 2–4 player Team Test networking, host save/resume, or target-device FPS.
 
+### 2b. Live Studio Solo Verification & Benchmark Run (2026-12-01)
+Executed in Roblox Studio Solo Playtest on `Final_Version_HCMUT_MAP.rbxl` (in-memory Rojo sync of Sprint 10 scripts; `.rbxl` on disk left unmodified, `OptimizePlace.luau` not yet applied):
+
+- **`AssetSanitizer` (`src/server/AssetSanitizer.server.luau`):**
+  - Observed startup log: `[FNABK][Sanitizer] Startup scan complete: cleared 26 broken Sounds, 81 broken AssetIds across 3 roots.` (`FNABK_Campus_PixelBuildings_PhaseC_v6`, `FNABK_Marketplace_Roster_Gallery_20261104`, `FNABK_UserStarterTools_20261104`; `FNABK_UserAssetLibrary_20261104` added afterward to cover its 9 remaining legacy Sounds). Zero FNABK script errors during startup and gameplay.
+- **`OptimizePlace.luau` Dry-Run (`APPLY = false`, Edit Mode):**
+  - `ServerStorage.FNABK_UserStarterTools_20261104`: `72` enabled starter scripts (expected `72`).
+  - `ServerStorage` archive candidates: `38` containers reported (including `PhaseC_v1..v4`, `FNABK_Archived_*`, `FNABKInspect_*`, `FNABK_UserAssetLibrary_20261104`).
+  - `CastShadow -> false` on foliage/decor: would change `2607` parts; `Shadows -> false` on prop lights: would change `3`.
+  - `SurfaceGui.MaxDistance -> 45`: would change `1635`; `ReadableLabel.AlwaysOnTop -> false`: would change `19`.
+  - `Players.MaxPlayers`: currently `12` (target `4` in Game Settings).
+  - Broken/empty Sound audit: `22` total (`13` in `FNABK_UserStarterTools_20261104`, `9` in `FNABK_UserAssetLibrary_20261104`).
+- **Live Solo Server `.check.luau` Harnesses (executed on `Server` during Playtest):**
+  - `tests/SurvivorHelp.check.luau`: **PASS** (`Survivor help checks passed`)
+  - `tests/AmbushCreature.check.luau`: **PASS** (`Ambush creature checks passed`)
+  - `tests/PatrolMachine.check.luau`: **PASS** (`Patrol machine checks passed`)
+  - `tests/Helicopter.check.luau`: **PASS** (`Helicopter boarding and model check passed`)
+- **`PerfOverlay` (`F3` / `Shift+F3`) Studio Solo Benchmark (`SURV-12` — local Studio host, NOT Intel Iris Xe or 4P Team Test):**
+  - **Scenario A (Campus Day, 3 active enemies):**
+    `[FNABK][Perf][SURV-12] 15s Benchmark | Players=1 Phase=D1/Day Enemies=3 | Avg=14.9 FPS | P5=14.6 FPS | Min=11.8 FPS | MaxFrame=84.7 ms | Mem=4985.9 MB | Target>=30FPS=FAIL`
+  - **Scenario B (Active `NightWave:5:1` test wave, 27 active enemies):**
+    `[FNABK][Perf][SURV-12] 15s Benchmark | Players=1 Phase=D1/Day Enemies=27 | Avg=11.9 FPS | P5=9.9 FPS | Min=2.8 FPS | MaxFrame=352.8 ms | Mem=5073.2 MB | Target>=30FPS=FAIL`
+  - **Finding:** Unoptimized Studio Playtest (`~5.0 GB` client memory with 38 unpruned `ServerStorage` archive containers, `2607` shadow-casting foliage parts, and `1635` unbounded `SurfaceGui`s) currently runs below the `30 FPS` target (`11.9–14.9 FPS`). Running `OptimizePlace.luau` (`APPLY = true`) and pruning `ServerStorage` archives on `Final_Version_HCMUT_MAP_Release.rbxl`, then re-profiling in live published/Roblox Client on Intel Iris Xe, is required before `SURV-12` can pass.
+
 ### 3. `SURV-12` Target Hardware FPS Profiling Instructions (`PerfOverlay`)
 1. Run `Final_Version_HCMUT_MAP_Release.rbxl` in Roblox Studio on target **Intel Iris Xe** hardware (see [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) Phase 4).
 2. Press **`F3`** to toggle the live `PerfOverlay` (`src/client/PerfOverlay.client.luau`), and press **`Shift+F3`** to trigger a **15-second benchmark** in each required scenario:
