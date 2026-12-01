@@ -488,7 +488,7 @@ local controlsOverlay = Instance.new("Frame")
 controlsOverlay.Name = "ControlsOverlay"
 controlsOverlay.AnchorPoint = Vector2.new(0.5, 0.5)
 controlsOverlay.Position = UDim2.fromScale(0.5, 0.5)
-controlsOverlay.Size = UDim2.fromOffset(520, 460)
+controlsOverlay.Size = UDim2.fromOffset(520, 496)
 controlsOverlay.ZIndex = 20
 controlsOverlay.Visible = false
 UITheme.stylePanel(controlsOverlay, UITheme.Colors.Surface, 12)
@@ -534,6 +534,8 @@ local KEYBIND_ROWS: { { string } } = {
 	{ "[ / ]", "Spectate Prev / Next" },
 	{ "F1", "Toggle Controls Help" },
 	{ "F2", "Range Guide (Studio)" },
+	{ "F3", "Perf Overlay (SURV-12)" },
+	{ "Shift+F3", "15s FPS Benchmark" },
 	{ "F4", "Menu & Audio Settings" },
 }
 

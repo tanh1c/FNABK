@@ -292,3 +292,14 @@
   - `src/client/{CombatAnimation.client,WorldVFX.client}.luau`: Emitted `FNABKSwingStrikeSeq` at whip release (`progress >= 0.18`) for dynamically swept 7-segment curved Baton arcs + Combo 3 slam debris, muzzle-exact tracers + 3-fin star muzzle flashes + spinning brass shell casings, archetype-tinted impact sparks, and device-originated UV/Scanner VFX.
   - `src/shared/EnemyPresentationConfig.luau`, `tests/EnemyPresentationConfig.check.luau`, `src/client/{EnemyVisuals,EnemyHealthBar.client,NpcAnimator.client}.luau`, & `src/server/{AmbushCreature,PatrolMachine,WaveService,GrayboxMap}.luau`: Added max-HP attributes, pure presentation config (`20/20` Lune checks, hiding health bars on undamaged disguised Mimics), sculpted proportional Mimic/Creature/Machine cosmetics + ground windup disc + unified `FNABKEnemyRim`, directional/heavy hit stagger + predatory eye-lock + wounded limp, and world-space segmented HP bars with `LagFill`, context windup/stun sub-bars, and floating 3D damage popups.
 - Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
+
+## CR-027 — Sprint 10: Release-Readiness Tooling, Legacy Asset Sanitizer, SURV-12 Perf Overlay & QA Runbook
+
+- Date: 2026-12-01
+- Context: Preparing the survival prototype for safe `.rbxl` release baking, automated pre-flight validation, broken legacy Sound/Asset ID cleanup, `SURV-12` Intel Iris Xe FPS profiling, and structured Solo / 2–4 Player Studio QA without altering `SURV-01`–`SURV-13` acceptance statuses prematurely.
+- Changes:
+  - `src/shared/AssetSanitizerRules.luau`, `tests/AssetSanitizerRules.check.luau`, & `src/server/AssetSanitizer.server.luau`: Added pure-Luau legacy asset validation rules (`21/21` Lune pure checks) and server runtime sanitization logging `[FNABK][Sanitizer]` to clear broken legacy Sound/Asset IDs (`137948790`, `1489924400`, `90`, `203785492`) and empty `http` URLs.
+  - `src/client/PerfOverlay.client.luau`: Added `F3` live performance overlay and `Shift+F3` 15-second benchmark emitting `[FNABK][Perf][SURV-12]` output for Campus Day, Active Night Wave, and 4-player extraction/boarding profiling.
+  - `tools/Verify-ReleaseReadiness.ps1` & `.github/workflows/validate.yml`: Added automated release-readiness pre-flight gate (Rojo builds/sourcemap, `luau-lsp`, `lune` pure tests, `selene`, and git hygiene) and updated CI validation.
+  - `docs/RELEASE_CHECKLIST.md`, `docs/ACCEPTANCE.md`, & `docs/ARCHITECTURE.md`: Added the 5-phase release runbook referencing exact `tests/*.check.luau` harnesses, appended the `Automated & Partial Smoke Verification Log` (preserving all `NOT TESTED` statuses), and documented Sprint 10 architecture additions.
+- Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.

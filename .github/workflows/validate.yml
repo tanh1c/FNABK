@@ -14,7 +14,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for p in README.md AGENTS.md rokit.toml stylua.toml selene.toml default.project.json campus-tools.project.json docs/GDD.md docs/ACCEPTANCE.md docs/ARCHITECTURE.md docs/SETUP.md docs/WORKFLOW.md docs/archive/A01_GDD.md docs/archive/A01_ACCEPTANCE.md src/shared/GameConfig.luau; do test -s "$p" || { echo "Missing: $p"; exit 1; }; done
+          for p in README.md AGENTS.md rokit.toml stylua.toml selene.toml default.project.json campus-tools.project.json docs/GDD.md docs/ACCEPTANCE.md docs/ARCHITECTURE.md docs/RELEASE_CHECKLIST.md docs/SETUP.md docs/WORKFLOW.md docs/archive/A01_GDD.md docs/archive/A01_ACCEPTANCE.md src/shared/GameConfig.luau; do test -s "$p" || { echo "Missing: $p"; exit 1; }; done
           python3 -m json.tool default.project.json >/dev/null
           python3 -m json.tool campus-tools.project.json >/dev/null
           python3 - <<'PY'
@@ -54,7 +54,7 @@ jobs:
           set -euo pipefail
           rojo sourcemap default.project.json -o /tmp/sourcemap.json
           luau-lsp --version
-          luau-lsp analyze --platform=standard src/shared/AudioCatalog.luau src/shared/GameConfig.luau
+          luau-lsp analyze --platform=standard src/shared/AudioCatalog.luau src/shared/GameConfig.luau src/shared/AnimationCurves.luau src/shared/AssetSanitizerRules.luau
       - name: Pure-logic checks (Lune, headless)
         run: lune run tools/run_pure_tests.luau
       - name: No external URLs in shipped source

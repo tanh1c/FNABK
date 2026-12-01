@@ -100,6 +100,12 @@ Sprint 9 additions (CR-026):
 - **Server (`src/server`):** Multi-part sanitized weapon builders (`PickupVisuals.buildWeaponTool` / `attachWeaponDisplay` for `Pistol`/`Rifle`/`Shotgun` with `MuzzleAttachment` & `EjectAttachment`), Night Watch Electro-Baton Mk.II (`CombatService`), 3D handheld `UV Device` (`UVService`) & `Scanner` (`ScannerService`), and max-health attributes (`AmbushCreature`, `PatrolMachine`, `WaveService`, `GrayboxMap`).
 - **Client (`src/client`):** `EnemyVisuals.luau` (zero-upload sculpted Mimic/Creature/Machine horror & cybernetic attachments, ground windup telegraph disc, unified `FNABKEnemyRim`, slash/reveal/defeat/UV-arc FX), `EnemyHealthBar.client.luau` (Night Watch world-space segmented HP bars with `LagFill`, context windup/stun sub-bar, and floating 3D damage popups), plus strike-synced `CombatAnimation`/`WorldVFX` and reactive `NpcAnimator`.
 
+Sprint 10 additions (CR-027):
+- **Shared (`src/shared`):** `AssetSanitizerRules.luau` (pure-Luau rules for identifying broken legacy Sound/Asset IDs `137948790`, `1489924400`, `90`, `203785492` and empty `http` URLs, covered by `tests/AssetSanitizerRules.check.luau`).
+- **Server (`src/server`):** `AssetSanitizer.server.luau` (startup/runtime audit that sanitizes broken legacy Sound/Asset references in the place and logs `[FNABK][Sanitizer]` diagnostics).
+- **Client (`src/client`):** `PerfOverlay.client.luau` (`F3` live performance overlay and `Shift+F3` 15-second benchmark emitting `[FNABK][Perf][SURV-12]` telemetry for Intel Iris Xe `SURV-12` profiling).
+- **Tooling & Runbook (`tools/`, `docs/`):** `tools/Verify-ReleaseReadiness.ps1` (automated pre-flight gate running Rojo builds/sourcemap, `luau-lsp`, 21/21 `lune run tools/run_pure_tests.luau`, `selene`, and git hygiene checks) and `docs/RELEASE_CHECKLIST.md` (5-phase Studio baking, Team Test, `SURV-12` profiling, and pre-publish runbook).
+
 ## Trust boundary
 
 `SurvivorHealth` is a server-only shared hit path for baton and prototype pistol targets (SURV-13). It tracks prototype survivor health as model attributes and schedules one recovery on incapacitation; clients cannot choose damage. The current pose assumes anchored graybox students. The 60-second timer is not yet persisted or tied to session pause, and self-defense and survivor interactions remain unimplemented.

@@ -26,6 +26,7 @@ local serde = require("@lune/serde")
 
 local CHECKS = {
 	"AnimationCurves",
+	"AssetSanitizerRules",
 	"AudioCatalog",
 	"BagLocation",
 	"BandageCraft",

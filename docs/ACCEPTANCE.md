@@ -29,3 +29,23 @@ For each change record the relevant SURV IDs, exact Studio steps, configuration,
 ## Design change and historical evidence
 
 The user selected the new direction; [CR-014](DECISIONS.md) records its relationship to A01. Student-team and course review are still pending; no approval is implied. Older documents under `archive/` and campus preview records are historical evidence. The current GDD remains the single design reference; source code and place files must be assessed independently.
+
+## Automated & Partial Smoke Verification Log
+
+> [!NOTE]
+> The entries below record **automated pure-logic / CI checks** and **partial solo Studio smoke checks** only. None of these constitute full live Studio acceptance for `SURV-01`–`SURV-13`, so all acceptance statuses above remain `NOT TESTED` until full Solo and 2–4 Player Team Test runs are executed and logged per [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+
+### 1. Automated Pure-Logic & CI Gate
+- **Headless Lune pure-logic suite (`lune run tools/run_pure_tests.luau`):** **21/21** isolated pure-module checks pass (`AnimationCurves`, `AssetSanitizerRules`, `AudioCatalog`, `BagLocation`, `BandageCraft`, `Barricade`, `BaseProposal`, `ClockSnapshot`, `EnemyPresentationConfig`, `Firearm`, `HostIdentity`, `Inventory`, `InventorySnapshot`, `MapBounds`, `Needs`, `RescueHint`, `ReviveSettings`, `SessionLease`, `StorageCapacity`, `SurvivalClock`, `SurvivorTrade`).
+- **Release-readiness pre-flight (`tools/Verify-ReleaseReadiness.ps1`) & GitHub Actions (`Repository validation`):** Validates Rojo builds (`default.project.json`, `campus-tools.project.json`), `sourcemap.json`, `luau-lsp analyze --platform=standard`, `lune run tools/run_pure_tests.luau`, `selene src tools`, and required repository structure.
+
+### 2. Prior Solo Studio Partial Visual Smoke Checks (NOT Full SURV Acceptance)
+- **Sprint 6–9 visual & combat smoke checks:** Verified `AnimationConstraint` / `Motor6D` crouch and 3-hit Baton combo rendering, 3D combat VFX, `PoseComposer` layering, `NpcAnimator` root smoothing, multi-part weapon/gadget attachments, and world-space `EnemyHealthBar` display in isolated Solo Studio sessions. These checks did **not** test full 5-day survival progression, 2–4 player Team Test networking, host save/resume, or target-device FPS.
+
+### 3. `SURV-12` Target Hardware FPS Profiling Instructions (`PerfOverlay`)
+1. Run `Final_Version_HCMUT_MAP_Release.rbxl` in Roblox Studio on target **Intel Iris Xe** hardware (see [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) Phase 4).
+2. Press **`F3`** to toggle the live `PerfOverlay` (`src/client/PerfOverlay.client.luau`), and press **`Shift+F3`** to trigger a **15-second benchmark** in each required scenario:
+   - **Campus Day** (traversal across quad and interiors)
+   - **Active Night Wave** (20+ enemies + combat VFX)
+   - **4-Player Extraction / Boarding** (sports field landing zone)
+3. Paste the resulting `[FNABK][Perf][SURV-12]` Output lines, date, tester, and hardware configuration below before updating `SURV-12`.
