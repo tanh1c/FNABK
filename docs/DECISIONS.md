@@ -224,3 +224,16 @@
 - Development effort / risks: Built-in `rbxasset://sounds/*` cues are functional local stand-ins until custom group-owned audio is approved; live Studio playtesting is still required to verify audio mix balance, initial overview camera framing, and multi-player HUD layout.
 - Validation evidence: Static/headless verification (`selene`, `lune run tools/run_pure_tests.luau`, and `rojo build` / `rojo sourcemap`) run across the Sprint 3 pipeline; live Roblox Studio Play/Team-Test verification remains pending.
 - Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
+
+### CR-021: Sprint 4 HUD/UX polish, Zero-Upload 3D world polish, creature roster diversity, and luau-lsp toolchain
+- Date / owner / reviewer: 2026-12-01 / AI-assisted Sprint 4 implementation pass / student team and CO3045 instructor review pending (`AGENTS.md` Rule 1).
+- Current baseline and AC IDs: [GDD.md](GDD.md) survival prototype (CR-014 through CR-020); SURV-01, SURV-02, SURV-03, SURV-04, SURV-05, SURV-06, SURV-07, SURV-08, SURV-11, SURV-12.
+- Proposed modification:
+  1. **HUD & UX Polish:** Reorganize the HUD into a compact 2x2 utility dock (`MAP [M]`, `BAG [B]`, `HELP [F1]`, `MENU [F4]`), add a passive Trust badge, a Day/Night progress bar, dual Food/Water bars, a dedicated `ActionBar` (`ActionBar.client.luau`) cooldown strip, 3D/screen `WorldWaypoints` (`WorldWaypoints.client.luau`), and smooth hover/modal transitions.
+  2. **Zero-Upload 3D World Polish & VFX:** Add native Roblox geometry polish (zero asset uploads) for building Storage props, Power panels, B1 barricade planks, Rescue Stations, and the Helicopter landing pad/craft, paired with client-side `WorldVFX` (`WorldVFX.client.luau`).
+  3. **4-Creature Roster Diversity & Atmosphere Fix:** Expand wave enemy visual diversity across the 4-creature roster (`Mimic`, `ListeningCreature`, `PatrolMachine`, and `AmbushCreature`) and fix the duplicate `ColorCorrectionEffect` instance in lighting/atmosphere setup.
+  4. **Toolchain (`luau-lsp`):** Pin `JohnnyMorganz/luau-lsp@1.70.1` in `rokit.toml`, update `.github/workflows/validate.yml` to verify `rojo sourcemap` and `luau-lsp --version` (plus `luau-lsp analyze --platform=standard` on pure shared modules), and document `luau-lsp` and optional Studio plugins in `docs/SETUP.md` under the `AGENTS.md` No-Upload policy.
+- Rationale and player experience impact: Reduces HUD clutter while keeping survival needs, day/night pacing, cooldowns, and objective waypoints legible; improves world readability and enemy silhouette diversity using local native geometry without external asset uploads; and adds static Luau type-checking (`luau-lsp`) to the team toolchain.
+- Development effort / risks: Visual polish, 3D waypoint legibility across resolutions, 4-creature roster balance, and `WorldVFX` frame cost on target Intel Iris Xe hardware require live Roblox Studio Play verification.
+- Validation evidence: Local `rokit install`, `luau-lsp --version` (`1.70.1`), `rojo sourcemap default.project.json`, and `luau-lsp analyze --platform=standard` on pure shared modules (`AudioCatalog.luau`, `GameConfig.luau`) verified locally; live Roblox Studio Play/Team-Test verification remains pending.
+- Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.

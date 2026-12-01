@@ -34,12 +34,19 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rokit toolchain (rojo, lune, selene, stylua from rokit.toml)
+      - name: Install Rokit toolchain (rojo, lune, selene, stylua, luau-lsp from rokit.toml)
         uses: rojo-rbx/setup-rokit@v0.1.2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Build place with Rojo (no Studio, no upload)
         run: rojo build default.project.json -o /tmp/fnabk-ci.rbxl
+      - name: Verify Rojo sourcemap and luau-lsp
+        shell: bash
+        run: |
+          set -euo pipefail
+          rojo sourcemap default.project.json -o /tmp/sourcemap.json
+          luau-lsp --version
+          luau-lsp analyze --platform=standard src/shared/AudioCatalog.luau src/shared/GameConfig.luau
       - name: Pure-logic checks (Lune, headless)
         run: lune run tools/run_pure_tests.luau
       - name: No external URLs in shipped source

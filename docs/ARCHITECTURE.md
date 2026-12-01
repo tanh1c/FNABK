@@ -82,6 +82,9 @@ Sprint 3 additions and decompositions (CR-020):
 - **Server (`src/server`):** `MedkitService.luau` decomposed into `PickupVisuals.luau`, `BaseDefenseService.luau`, `FirearmService.luau`, and `SupplyDropService.luau`, preserving the public `MedkitService.Start` contract and snapshot/restore schemas.
 - **Client (`src/client`):** `AudioController.client.luau` (`SoundService` `FNABKMaster` / `FNABKSFX` / `FNABKAmbience` / `FNABKUI` + `FNABKAudioBus`, `FNABKReducedFlash` accessibility), `MainMenu.client.luau` (Title/Briefing/Audio & Settings/Controls tabs, `F4` toggle, non-blocking initial overview camera), and `PartyHud.client.luau` (squad status HUD), alongside updated `RescueResults.client.luau` and `Bootstrap.client.luau`.
 
+Sprint 4 additions (CR-021):
+- **Client (`src/client`):** `ActionBar.client.luau` (ability/item cooldown strip), `WorldWaypoints.client.luau` (objective and station waypoint markers), and `WorldVFX.client.luau` (local environmental and world-prop visual effects), alongside HUD layout updates (compact 2x2 utility dock, passive Trust badge, Day/Night progress bar, dual Food/Water bars, and hover/modal transitions).
+
 ## Trust boundary
 
 `SurvivorHealth` is a server-only shared hit path for baton and prototype pistol targets (SURV-13). It tracks prototype survivor health as model attributes and schedules one recovery on incapacitation; clients cannot choose damage. The current pose assumes anchored graybox students. The 60-second timer is not yet persisted or tied to session pause, and self-defense and survivor interactions remain unimplemented.

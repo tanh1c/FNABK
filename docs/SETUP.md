@@ -16,7 +16,7 @@ rojo --version
 rojo plugin install
 ```
 
-`rokit.toml` pins Rojo 7.7.1, Lune 0.8.9, Selene 0.28.0, and StyLua 2.0.2. Restart the terminal if `rojo` or `lune` is not found (or add `%USERPROFILE%\.rokit\bin` to `PATH`). The Studio plugin and CLI should use matching Rojo versions; see [Rojo installation](https://rojo.space/docs/v7/getting-started/installation/).
+`rokit.toml` pins Rojo 7.7.1, Lune 0.8.9, Selene 0.28.0, StyLua 2.0.2, and luau-lsp 1.70.1. Restart the terminal if `rojo`, `lune`, or `luau-lsp` is not found (or add `%USERPROFILE%\.rokit\bin` to `PATH`). The Studio plugin and CLI should use matching Rojo versions; see [Rojo installation](https://rojo.space/docs/v7/getting-started/installation/).
 
 ## 2. Get the campus and run a local copy
 
@@ -43,9 +43,12 @@ Run local headless checks after editing `src/` (requires `rokit install`):
 lune run tools/run_pure_tests.luau
 selene src/
 rojo sourcemap default.project.json -o NUL
+luau-lsp --version
+luau-lsp analyze --platform=standard src/shared/AudioCatalog.luau src/shared/GameConfig.luau
 ```
 
 - `lune run tools/run_pure_tests.luau` runs the headless pure-logic unit suites (Clock, Needs, Inventory, BaseProposal, HostIdentity, Firearm, DailySupply, WaveComposition, SessionLife, SessionSupplies, SurvivorHealth/Trade, Barricade, etc.) without opening Roblox Studio. These verify pure server rules only and **never** replace live Studio Play tests.
+- `luau-lsp` (`JohnnyMorganz/luau-lsp@1.70.1` in `rokit.toml`) provides Luau type-checking in your editor and headless checks on pure shared modules via `--platform=standard`. Analyzing Roblox-API-typed modules requires a local Roblox global definitions file (`globalTypes.d.luau`).
 - `tools/studio-maintenance/OptimizePlace.luau` is an **Edit-mode-only** manual Command Bar script for maintaining a local copy of `Final_Version_HCMUT_MAP.rbxl`. It defaults to a read-only dry run (`APPLY = false`). After backing up the `.rbxl` and reviewing its dry-run output, setting `APPLY = true` wraps edits in `ChangeHistoryService` (Undo-safe) to disable legacy enabled scripts inside `ServerStorage.FNABK_UserStarterTools_20261104`, report archive folders in `ServerStorage` without modifying them, set `CastShadow = false` on foliage/decorative props (and `Shadows = false` on lights inside them), and cap `SurfaceGui.MaxDistance = 45`. It never uploads, publishes, or contacts external services.
 - Offline/legacy campus builder modules live under `tools/campus-builders/` outside Rojo's `src/` sync tree.
 
@@ -72,6 +75,16 @@ Each developer connects **their own running Studio** to their own trusted Codex 
 2. In Studio, open **Assistant → … → Manage MCP Servers** and enable **Studio as MCP server**. Under **Quick connect**, enable **Codex CLI**. If it is missing, install Codex and restart Studio. For other clients, follow the setup shown in Studio and the [official MCP guide](https://create.roblox.com/docs/studio/mcp).
 3. Restart the Codex client, run `codex mcp list`, and verify that Roblox Studio is listed. The Studio MCP settings show a green connection indicator when a client is connected. Ask the assistant to list connected Studio instances and confirm the intended place before changes.
 4. Start with a read-only request: “Inspect the open place and describe its hierarchy; do not edit, upload, publish or execute code.” Follow [AGENTS.md](../AGENTS.md): code execution, scene changes and asset operations require the appropriate explicit authorization. Never commit credentials or local MCP configuration.
+
+### Optional recommended Studio plugins
+
+For local Edit-mode UI previewing, low-poly budgeting (Intel Iris Xe target), and native-part building, team members may optionally install:
+- **UI Labs** (local Studio UI story/previewing)
+- **PolyCounter** (triangle/part budget checks)
+- **Material Manager** (built-in Roblox materials)
+- **F3X** / **Stravant** (GapFill / ResizeAlign / Reflect native-Part building utilities)
+
+> **No-Upload Policy ([AGENTS.md](../AGENTS.md)):** Never upload images, textures, decals, meshes, audio, or other assets to Roblox, and never publish or overwrite shared places/models without explicit user/team approval. Keep all geometry work local using native Roblox `Part`/`WedgePart`/`Model` primitives and built-in materials.
 
 ## Troubleshooting
 
