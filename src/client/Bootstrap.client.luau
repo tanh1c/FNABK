@@ -155,12 +155,17 @@ local hitmarkerVersion = 0
 local function flashHitmarker(isDefeat: boolean)
 	hitmarkerVersion += 1
 	local version = hitmarkerVersion
-	local color = if isDefeat then UITheme.Colors.Warning else UITheme.Colors.TextPrimary
+	local reduced = localPlayer:GetAttribute("FNABKReducedFlash") == true
+	local color = if reduced
+		then UITheme.Colors.TextMuted
+		elseif isDefeat then UITheme.Colors.Warning
+		else UITheme.Colors.TextPrimary
+	local duration = if reduced then 0.08 else 0.16
 	for _, tickBar in ipairs(hitmarkerTicks) do
 		tickBar.BackgroundColor3 = color
 	end
 	hitmarker.Visible = true
-	task.delay(0.16, function()
+	task.delay(duration, function()
 		if hitmarkerVersion == version and hitmarker.Parent then
 			hitmarker.Visible = false
 		end
@@ -208,9 +213,11 @@ local vignetteVersion = 0
 local function pulseDamageVignette()
 	vignetteVersion += 1
 	local version = vignetteVersion
+	local reduced = localPlayer:GetAttribute("FNABKReducedFlash") == true
+	local startTransparency = if reduced then 0.72 else 0.25
 	damageVignette.Visible = true
 	for _, edge in ipairs(vignetteEdges) do
-		edge.BackgroundTransparency = 0.25
+		edge.BackgroundTransparency = startTransparency
 		TweenService:Create(
 			edge,
 			TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
@@ -308,7 +315,7 @@ local controlsOverlay = Instance.new("Frame")
 controlsOverlay.Name = "ControlsOverlay"
 controlsOverlay.AnchorPoint = Vector2.new(0.5, 0.5)
 controlsOverlay.Position = UDim2.fromScale(0.5, 0.5)
-controlsOverlay.Size = UDim2.fromOffset(520, 410)
+controlsOverlay.Size = UDim2.fromOffset(520, 460)
 controlsOverlay.ZIndex = 20
 controlsOverlay.Visible = false
 UITheme.stylePanel(controlsOverlay, UITheme.Colors.Surface, 12)
@@ -353,6 +360,8 @@ local KEYBIND_ROWS: { { string } } = {
 	{ "K", "Survivor Info" },
 	{ "[ / ]", "Spectate Prev / Next" },
 	{ "F1", "Toggle Controls Help" },
+	{ "F2", "Range Guide (Studio)" },
+	{ "F4", "Menu & Audio Settings" },
 }
 
 local keyList = Instance.new("Frame")

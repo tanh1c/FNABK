@@ -25,6 +25,7 @@ local roblox = require("@lune/roblox")
 local serde = require("@lune/serde")
 
 local CHECKS = {
+	"AudioCatalog",
 	"BagLocation",
 	"BandageCraft",
 	"Barricade",
