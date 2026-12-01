@@ -34,18 +34,33 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: rokit-cache
+        with:
+          path: ~/.rokit
+          key: rokit-${{ runner.os }}-v1.2.0-${{ hashFiles('rokit.toml') }}
       - name: Install Rokit toolchain (rojo, lune, selene, stylua, luau-lsp from rokit.toml)
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          curl -sSfL "https://github.com/rojo-rbx/rokit/releases/download/v1.2.0/rokit-1.2.0-linux-x86_64.zip" -o /tmp/rokit.zip
-          unzip -oq /tmp/rokit.zip -d /tmp/rokit-bin
-          chmod +x /tmp/rokit-bin/rokit
-          /tmp/rokit-bin/rokit self-install
+          if [ ! -x "$HOME/.rokit/bin/rokit" ]; then
+            curl -sSfL --retry 3 --retry-delay 2 "https://github.com/rojo-rbx/rokit/releases/download/v1.2.0/rokit-1.2.0-linux-x86_64.zip" -o /tmp/rokit.zip
+            unzip -oq /tmp/rokit.zip -d /tmp/rokit-bin
+            chmod +x /tmp/rokit-bin/rokit
+            /tmp/rokit-bin/rokit self-install
+          fi
           echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
-          "$HOME/.rokit/bin/rokit" install --no-trust-check
+          for attempt in 1 2 3; do
+            if "$HOME/.rokit/bin/rokit" install --no-trust-check; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep 5
+          done
       - name: Build place with Rojo (no Studio, no upload)
         run: rojo build default.project.json -o /tmp/fnabk-ci.rbxl
       - name: Verify Rojo sourcemap and luau-lsp
