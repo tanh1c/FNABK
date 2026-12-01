@@ -1,25 +1,32 @@
 --!strict
--- Local presentation of the server's replicated crouch state for all players.
--- Supports both modern R15 AnimationConstraint rigs and legacy Motor6D R15/R6 rigs.
+-- Local presentation of locomotion polish and replicated stealth crouch for all players.
+-- Layers onto PoseComposer so animations blend cleanly without fighting Animator or weapon stances.
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-type PoseJoint = Motor6D | AnimationConstraint
-type CachedJoint = {
-	joint: PoseJoint,
-	offset: CFrame,
-}
-type CharacterCache = {
+local sharedFolder = ReplicatedStorage:WaitForChild("FNABKShared")
+local config = require(sharedFolder:WaitForChild("GameConfig"))
+local AnimationCurves = require(sharedFolder:WaitForChild("AnimationCurves"))
+local PoseComposer = require(script.Parent:WaitForChild("PoseComposer"))
+
+type JointBlend = PoseComposer.JointBlend
+type CharacterContext = PoseComposer.CharacterContext
+type LayerOutput = PoseComposer.LayerOutput
+
+type MotionState = {
 	character: Model,
 	humanoid: Humanoid?,
-	animator: Animator?,
-	rigType: Enum.HumanoidRigType?,
-	joints: { CachedJoint },
-	jointsLoaded: boolean,
+	stateConn: RBXScriptConnection?,
+	wasAirborne: boolean,
+	landTimer: number,
+	sprintAlpha: number,
+	sprintPhase: number,
+	leanRoll: number,
+	crouchAlpha: number,
+	crouchPhase: number,
+	crouchMoveAlpha: number,
 	runningSound: Sound?,
 	baseVolume: number?,
-	crouchAlpha: number,
-	cameraAdjusted: boolean,
 }
 
 local CROUCH_ANIM_IDS: { [string]: boolean } = {
@@ -27,121 +34,76 @@ local CROUCH_ANIM_IDS: { [string]: boolean } = {
 	["rbxassetid://134199951542913"] = true,
 }
 
-local localPlayer = Players.LocalPlayer
-local caches: { [Model]: CharacterCache } = {}
+local LAND_DURATION = 0.24
 
-local R15_OFFSETS: { [string]: CFrame } = {
-	Root = CFrame.new(0, -1.05, 0),
-	Waist = CFrame.Angles(math.rad(-32), 0, 0),
-	Neck = CFrame.Angles(math.rad(24), 0, 0),
-	LeftHip = CFrame.Angles(math.rad(68), 0, 0),
-	RightHip = CFrame.Angles(math.rad(68), 0, 0),
-	LeftKnee = CFrame.Angles(math.rad(-102), 0, 0),
-	RightKnee = CFrame.Angles(math.rad(-102), 0, 0),
-	LeftAnkle = CFrame.Angles(math.rad(34), 0, 0),
-	RightAnkle = CFrame.Angles(math.rad(34), 0, 0),
-	LeftShoulder = CFrame.Angles(math.rad(14), 0, 0),
-	RightShoulder = CFrame.Angles(math.rad(14), 0, 0),
-}
+local states: { [Model]: MotionState } = {}
 
-local R6_OFFSETS: { [string]: CFrame } = {
-	RootJoint = CFrame.new(0, -0.95, 0) * CFrame.Angles(math.rad(22), 0, 0),
-	["Left Hip"] = CFrame.Angles(0, 0, math.rad(-55)),
-	["Right Hip"] = CFrame.Angles(0, 0, math.rad(55)),
-}
-
-local function collectJoints(character: Model, humanoid: Humanoid): { CachedJoint }
-	local tableMap = if humanoid.RigType == Enum.HumanoidRigType.R15 then R15_OFFSETS else R6_OFFSETS
-	local joints: { CachedJoint } = {}
-	for _, descendant in ipairs(character:GetDescendants()) do
-		local offset = tableMap[descendant.Name]
-		if offset and (descendant:IsA("Motor6D") or descendant:IsA("AnimationConstraint")) then
-			table.insert(joints, {
-				joint = descendant,
-				offset = offset,
-			})
-		end
-	end
-	return joints
-end
-
-local function refreshCache(cache: CharacterCache)
-	local character = cache.character
-	if not cache.humanoid or not cache.humanoid.Parent then
-		cache.humanoid = character:FindFirstChildOfClass("Humanoid")
-		cache.animator = nil
-		cache.jointsLoaded = false
-	end
-	local humanoid = cache.humanoid
-	if humanoid then
-		cache.rigType = humanoid.RigType
-		if not cache.animator or not cache.animator.Parent then
-			cache.animator = humanoid:FindFirstChildOfClass("Animator")
-		end
-		if not cache.jointsLoaded then
-			local torso = character:FindFirstChild(
-				if humanoid.RigType == Enum.HumanoidRigType.R15 then "LowerTorso" else "Torso"
-			)
-			if torso then
-				cache.joints = collectJoints(character, humanoid)
-				cache.jointsLoaded = #cache.joints > 0
-			end
-		end
-	end
-	if not cache.runningSound or not cache.runningSound.Parent then
-		local root = character:FindFirstChild("HumanoidRootPart")
-		local sound = root and root:FindFirstChild("Running")
-		if sound and sound:IsA("Sound") then
-			cache.runningSound = sound
-			cache.baseVolume = sound.Volume
-		else
-			cache.runningSound = nil
-			cache.baseVolume = nil
-		end
-	end
-end
-
-local function getCache(character: Model): CharacterCache
-	local existing = caches[character]
-	if existing then
-		return existing
-	end
-	local entry: CharacterCache = {
-		character = character,
-		humanoid = nil,
-		animator = nil,
-		rigType = nil,
-		joints = {},
-		jointsLoaded = false,
-		runningSound = nil,
-		baseVolume = nil,
-		crouchAlpha = 0,
-		cameraAdjusted = false,
-	}
-	caches[character] = entry
-	refreshCache(entry)
-	return entry
-end
-
-local function clearCache(character: Model)
-	local entry = caches[character]
-	if not entry then
+local function clearState(character: Model)
+	local state = states[character]
+	if not state then
 		return
 	end
-	if entry.cameraAdjusted and entry.humanoid and entry.humanoid.Parent then
-		entry.humanoid.CameraOffset = Vector3.zero
+	if state.stateConn then
+		state.stateConn:Disconnect()
+		state.stateConn = nil
 	end
-	caches[character] = nil
+	states[character] = nil
+end
+
+local function bindHumanoidState(state: MotionState, humanoid: Humanoid)
+	if state.humanoid == humanoid and state.stateConn then
+		return
+	end
+	if state.stateConn then
+		state.stateConn:Disconnect()
+		state.stateConn = nil
+	end
+	state.humanoid = humanoid
+	state.wasAirborne = humanoid:GetState() == Enum.HumanoidStateType.Freefall
+	state.stateConn = humanoid.StateChanged:Connect(function(_oldState: Enum.HumanoidStateType, newState: Enum.HumanoidStateType)
+		if newState == Enum.HumanoidStateType.Freefall then
+			state.wasAirborne = true
+		elseif newState == Enum.HumanoidStateType.Landed then
+			if state.wasAirborne then
+				state.landTimer = LAND_DURATION
+			end
+			state.wasAirborne = false
+		elseif newState ~= Enum.HumanoidStateType.Jumping then
+			state.wasAirborne = false
+		end
+	end)
+end
+
+local function getState(character: Model, humanoid: Humanoid): MotionState
+	local existing = states[character]
+	if existing then
+		if existing.humanoid ~= humanoid then
+			bindHumanoidState(existing, humanoid)
+		end
+		return existing
+	end
+	local created: MotionState = {
+		character = character,
+		humanoid = nil,
+		stateConn = nil,
+		wasAirborne = false,
+		landTimer = 0,
+		sprintAlpha = 0,
+		sprintPhase = 0,
+		leanRoll = 0,
+		crouchAlpha = 0,
+		crouchPhase = 0,
+		crouchMoveAlpha = 0,
+		runningSound = nil,
+		baseVolume = nil,
+	}
+	states[character] = created
+	bindHumanoidState(created, humanoid)
+	return created
 end
 
 local function watchPlayer(player: Player)
-	player.CharacterAdded:Connect(function(character: Model)
-		getCache(character)
-	end)
-	player.CharacterRemoving:Connect(clearCache)
-	if player.Character then
-		getCache(player.Character)
-	end
+	player.CharacterRemoving:Connect(clearState)
 end
 
 for _, player in ipairs(Players:GetPlayers()) do
@@ -150,7 +112,7 @@ end
 Players.PlayerAdded:Connect(watchPlayer)
 Players.PlayerRemoving:Connect(function(player: Player)
 	if player.Character then
-		clearCache(player.Character)
+		clearState(player.Character)
 	end
 end)
 
@@ -167,59 +129,270 @@ local function crouchAnimationPlaying(animator: Animator?): boolean
 	return false
 end
 
--- Apply after Animator evaluation and before the physics joint transform batch.
-RunService.PreSimulation:Connect(function(dt: number)
-	local step = math.min(dt, 0.1)
-	local blendRate = 1 - math.exp(-step * 18)
+local function refreshRunningSound(state: MotionState, character: Model)
+	if state.runningSound and state.runningSound.Parent then
+		return
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local sound = if root then root:FindFirstChild("Running") else nil
+	if sound and sound:IsA("Sound") then
+		state.runningSound = sound
+		state.baseVolume = sound.Volume
+	else
+		state.runningSound = nil
+		state.baseVolume = nil
+	end
+end
 
-	for _, player in ipairs(Players:GetPlayers()) do
-		local character = player.Character
-		if not character then
-			continue
-		end
-		local cache = getCache(character)
-		if not cache.humanoid or not cache.humanoid.Parent or not cache.jointsLoaded or not cache.runningSound or not cache.runningSound.Parent then
-			refreshCache(cache)
-		end
+local function evalLandingWeight(remaining: number): number
+	if remaining <= 0 then
+		return 0
+	end
+	local p = 1 - math.clamp(remaining / LAND_DURATION, 0, 1)
+	if p < 0.28 then
+		return AnimationCurves.easeOutQuart(p / 0.28)
+	end
+	local rebound = (p - 0.28) / 0.72
+	return 1 - AnimationCurves.easeInOutSine(rebound)
+end
 
-		local crouching = player:GetAttribute("FNABKCrouching") == true
-		local customAnimActive = crouchAnimationPlaying(cache.animator)
-		local targetAlpha = if crouching and not customAnimActive then 1 else 0
-		cache.crouchAlpha += (targetAlpha - cache.crouchAlpha) * blendRate
-		if math.abs(targetAlpha - cache.crouchAlpha) < 0.005 then
-			cache.crouchAlpha = targetAlpha
-		end
-
-		local alpha = cache.crouchAlpha
-		if alpha > 0.001 then
-			for _, item in ipairs(cache.joints) do
-				if item.joint.Parent then
-					local scaled = CFrame.identity:Lerp(item.offset, alpha)
-					-- Multiply onto Animator output so idle/walk animations blend naturally with stealth crouch.
-					item.joint.Transform = item.joint.Transform * scaled
-				end
-			end
-		end
-
-		if player == localPlayer and cache.humanoid and cache.humanoid.Parent then
-			if alpha > 0.001 then
-				cache.humanoid.CameraOffset = Vector3.new(0, -1.05 * alpha, 0)
-				cache.cameraAdjusted = true
-			elseif cache.cameraAdjusted then
-				cache.humanoid.CameraOffset = Vector3.zero
-				cache.cameraAdjusted = false
-			end
-		end
-
-		local sound = cache.runningSound
-		if sound and sound.Parent and cache.baseVolume ~= nil then
-			sound.Volume = cache.baseVolume * (if crouching then 0.25 else 1)
-		end
+PoseComposer.registerLayer("LocomotionPolish", 10, function(ctx: CharacterContext): LayerOutput?
+	if config.enablePrivateCustomAnimations then
+		return nil
+	end
+	if ctx.player:GetAttribute("FNABKCrouching") == true then
+		return nil
 	end
 
-	for character in pairs(caches) do
-		if not character.Parent then
-			caches[character] = nil
-		end
+	local state = getState(ctx.character, ctx.humanoid)
+	local dt = math.min(ctx.dt, 0.1)
+
+	if state.landTimer > 0 then
+		state.landTimer = math.max(0, state.landTimer - dt)
 	end
+	local landWeight = evalLandingWeight(state.landTimer)
+
+	local isSprinting = ctx.humanoid.WalkSpeed > config.walkSpeed + 1
+		and ctx.horizontalSpeed > 11
+		and ctx.grounded
+	local targetSprint = if isSprinting then 1 else 0
+	state.sprintAlpha += (targetSprint - state.sprintAlpha) * AnimationCurves.dampAlpha(10, dt)
+	if state.sprintAlpha < 0.005 and targetSprint == 0 then
+		state.sprintAlpha = 0
+	end
+	if state.sprintAlpha > 0.01 then
+		state.sprintPhase += math.max(ctx.horizontalSpeed, 8) * 0.85 * dt
+	end
+
+	local turnRoll = math.clamp(ctx.yawRate * 1.4 - ctx.localVelocity.X * 0.24, -6, 6)
+	state.leanRoll += (turnRoll - state.leanRoll) * AnimationCurves.dampAlpha(12, dt)
+
+	local idleAlpha = if ctx.horizontalSpeed < 0.8 and ctx.grounded then 1 else 0
+
+	if idleAlpha == 0 and state.sprintAlpha == 0 and math.abs(state.leanRoll) < 0.15 and landWeight <= 0.001 then
+		return nil
+	end
+
+	if ctx.rigType == Enum.HumanoidRigType.R6 then
+		if landWeight <= 0.001 and math.abs(state.leanRoll) < 0.2 and state.sprintAlpha <= 0.01 then
+			return nil
+		end
+		local r6Joints: { [string]: JointBlend } = {
+			RootJoint = {
+				offset = CFrame.new(0, -0.32 * landWeight, 0)
+					* CFrame.Angles(
+						math.rad(-10 * state.sprintAlpha - 8 * landWeight),
+						0,
+						math.rad(state.leanRoll * 0.8)
+					),
+			},
+		}
+		return { joints = r6Joints }
+	end
+
+	local joints: { [string]: JointBlend } = {}
+
+	local breath = if idleAlpha > 0 then math.sin(ctx.now * 1.8) else 0
+	local sprintSwing = if state.sprintAlpha > 0.01 then math.sin(state.sprintPhase) * state.sprintAlpha else 0
+	local sprintTwist = if state.sprintAlpha > 0.01 then math.cos(state.sprintPhase) * 4.5 * state.sprintAlpha else 0
+
+	local waistPitch = 1.6 * breath * idleAlpha - 13 * state.sprintAlpha - 10 * landWeight
+	local waistRoll = state.leanRoll
+	local neckPitch = -0.8 * breath * idleAlpha + 11 * state.sprintAlpha + 6 * landWeight
+	local neckRoll = -state.leanRoll * (4 / 6)
+
+	joints.Waist = {
+		offset = CFrame.Angles(math.rad(waistPitch), math.rad(sprintTwist), math.rad(waistRoll)),
+	}
+	joints.Neck = {
+		offset = CFrame.Angles(math.rad(neckPitch), math.rad(-sprintTwist * 0.6), math.rad(neckRoll)),
+	}
+
+	local shoulderIdle = 1.2 * breath * idleAlpha
+	local leftArmDrive = 14 * sprintSwing
+	local rightArmDrive = -14 * sprintSwing
+	if idleAlpha > 0 or state.sprintAlpha > 0.01 then
+		joints.LeftShoulder = {
+			offset = CFrame.Angles(
+				math.rad(shoulderIdle + leftArmDrive),
+				0,
+				math.rad(-1.2 * breath * idleAlpha)
+			),
+		}
+		joints.RightShoulder = {
+			offset = CFrame.Angles(
+				math.rad(shoulderIdle + rightArmDrive),
+				0,
+				math.rad(1.2 * breath * idleAlpha)
+			),
+		}
+	end
+	if state.sprintAlpha > 0.01 then
+		local elbowDrive = 12 * state.sprintAlpha
+		joints.LeftElbow = {
+			offset = CFrame.Angles(math.rad(elbowDrive + math.max(0, sprintSwing) * 8), 0, 0),
+		}
+		joints.RightElbow = {
+			offset = CFrame.Angles(math.rad(elbowDrive + math.max(0, -sprintSwing) * 8), 0, 0),
+		}
+	end
+
+	if landWeight > 0.001 then
+		joints.Root = {
+			offset = CFrame.new(0, -0.35 * landWeight, 0),
+		}
+		joints.LeftHip = {
+			offset = CFrame.Angles(math.rad(22 * landWeight), 0, 0),
+		}
+		joints.RightHip = {
+			offset = CFrame.Angles(math.rad(22 * landWeight), 0, 0),
+		}
+		joints.LeftKnee = {
+			offset = CFrame.Angles(math.rad(-36 * landWeight), 0, 0),
+		}
+		joints.RightKnee = {
+			offset = CFrame.Angles(math.rad(-36 * landWeight), 0, 0),
+		}
+		joints.LeftAnkle = {
+			offset = CFrame.Angles(math.rad(14 * landWeight), 0, 0),
+		}
+		joints.RightAnkle = {
+			offset = CFrame.Angles(math.rad(14 * landWeight), 0, 0),
+		}
+	end
+
+	return { joints = joints }
+end)
+
+PoseComposer.registerLayer("StealthCrouch", 20, function(ctx: CharacterContext): LayerOutput?
+	local state = getState(ctx.character, ctx.humanoid)
+	local dt = math.min(ctx.dt, 0.1)
+
+	local crouching = ctx.player:GetAttribute("FNABKCrouching") == true
+	refreshRunningSound(state, ctx.character)
+	if state.runningSound and state.runningSound.Parent and state.baseVolume ~= nil then
+		state.runningSound.Volume = state.baseVolume * (if crouching then 0.25 else 1)
+	end
+
+	local customAnimActive = crouchAnimationPlaying(ctx.animator)
+	local targetAlpha = if crouching and not customAnimActive then 1 else 0
+	state.crouchAlpha += (targetAlpha - state.crouchAlpha) * AnimationCurves.dampAlpha(16, dt)
+	if math.abs(targetAlpha - state.crouchAlpha) < 0.005 then
+		state.crouchAlpha = targetAlpha
+	end
+
+	local alpha = state.crouchAlpha
+	if alpha <= 0.001 then
+		return nil
+	end
+
+	local moving = crouching and ctx.horizontalSpeed > 0.6 and ctx.grounded
+	local targetMove = if moving then 1 else 0
+	state.crouchMoveAlpha += (targetMove - state.crouchMoveAlpha) * AnimationCurves.dampAlpha(12, dt)
+	if state.crouchMoveAlpha > 0.01 then
+		state.crouchPhase += ctx.horizontalSpeed * 1.15 * dt
+	end
+
+	local moveWeight = state.crouchMoveAlpha
+	local swing, bob, sway = AnimationCurves.evalStrideWave(state.crouchPhase)
+	local bobOffset = bob * 0.18 * moveWeight -- ±0.09 studs
+
+	if ctx.rigType == Enum.HumanoidRigType.R6 then
+		return {
+			joints = {
+				RootJoint = {
+					offset = CFrame.new(0, -0.95 + bobOffset * 0.8, 0) * CFrame.Angles(math.rad(22), 0, 0),
+					weight = alpha,
+				},
+				["Left Hip"] = {
+					offset = CFrame.Angles(0, 0, math.rad(-55)),
+					weight = alpha,
+				},
+				["Right Hip"] = {
+					offset = CFrame.Angles(0, 0, math.rad(55)),
+					weight = alpha,
+				},
+			},
+			cameraOffsetY = -1.05 * alpha,
+			cameraOffsetPriority = 20,
+		}
+	end
+
+	local stillBreath = (1 - moveWeight) * math.sin(ctx.now * 1.8) * 1.2
+	local waistRoll = sway * 4 * moveWeight
+	local waistTwist = -swing * 6 * moveWeight
+	local legFlex = swing * 8 * moveWeight
+
+	local joints: { [string]: JointBlend } = {
+		Root = {
+			offset = CFrame.new(0, -1.05 + bobOffset, 0),
+			weight = alpha,
+		},
+		Waist = {
+			offset = CFrame.Angles(math.rad(-30 + stillBreath), math.rad(waistTwist), math.rad(waistRoll)),
+			weight = alpha,
+		},
+		Neck = {
+			offset = CFrame.Angles(math.rad(22 - stillBreath * 0.5), math.rad(-waistTwist * 0.4), math.rad(-waistRoll * 0.6)),
+			weight = alpha,
+		},
+		LeftHip = {
+			offset = CFrame.Angles(math.rad(68 + legFlex), 0, 0),
+			weight = alpha,
+		},
+		RightHip = {
+			offset = CFrame.Angles(math.rad(68 - legFlex), 0, 0),
+			weight = alpha,
+		},
+		LeftKnee = {
+			offset = CFrame.Angles(math.rad(-102 - legFlex), 0, 0),
+			weight = alpha,
+		},
+		RightKnee = {
+			offset = CFrame.Angles(math.rad(-102 + legFlex), 0, 0),
+			weight = alpha,
+		},
+		LeftAnkle = {
+			offset = CFrame.Angles(math.rad(34 + legFlex * 0.5), 0, 0),
+			weight = alpha,
+		},
+		RightAnkle = {
+			offset = CFrame.Angles(math.rad(34 - legFlex * 0.5), 0, 0),
+			weight = alpha,
+		},
+		LeftShoulder = {
+			offset = CFrame.Angles(math.rad(14), 0, 0),
+			weight = alpha,
+		},
+		RightShoulder = {
+			offset = CFrame.Angles(math.rad(14), 0, 0),
+			weight = alpha,
+		},
+	}
+
+	return {
+		joints = joints,
+		cameraOffsetY = -1.05 * alpha,
+		cameraOffsetPriority = 20,
+	}
 end)
