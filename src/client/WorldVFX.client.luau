@@ -219,9 +219,139 @@ local function spawnScannerRing(color: Color3)
 	end
 end
 
+-- Procedural multi-segment jagged lightning bolt using Terrain attachments + glowing Beams.
+local function spawnLightningBolt(startPos: Vector3, endPos: Vector3, color: Color3, segments: number, lifetime: number)
+	if isReducedFlash() then
+		return
+	end
+	local count = math.max(2, segments)
+	local delta = endPos - startPos
+	local len = delta.Magnitude
+	if len < 0.1 then
+		return
+	end
+	local forward = delta.Unit
+	local refUp = if math.abs(forward.Y) > 0.95 then Vector3.xAxis else Vector3.yAxis
+	local right = forward:Cross(refUp).Unit
+	local up = right:Cross(forward).Unit
+
+	local attachments: { Attachment } = {}
+	for i = 0, count do
+		local t = i / count
+		local pos = startPos:Lerp(endPos, t)
+		if i > 0 and i < count then
+			local jitter = math.min(1.4, len * 0.16)
+			pos += right * rng:NextNumber(-jitter, jitter) + up * rng:NextNumber(-jitter, jitter)
+		end
+		local att = Instance.new("Attachment")
+		att.WorldPosition = pos
+		att.Parent = Workspace.Terrain
+		table.insert(attachments, att)
+		Debris:AddItem(att, lifetime)
+	end
+
+	local boltColor = ColorSequence.new(Color3.new(1, 1, 1), color)
+	for i = 1, #attachments - 1 do
+		local beam = Instance.new("Beam")
+		beam.Name = "FNABKLightningBeam"
+		beam.Attachment0 = attachments[i]
+		beam.Attachment1 = attachments[i + 1]
+		beam.Width0 = 0.16
+		beam.Width1 = 0.07
+		beam.LightEmission = 1
+		beam.FaceCamera = true
+		beam.Segments = 1
+		beam.Color = boltColor
+		beam.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.05),
+			NumberSequenceKeypoint.new(0.7, 0.2),
+			NumberSequenceKeypoint.new(1, 0.85),
+		})
+		beam.Parent = attachments[i]
+	end
+end
+
+-- Pooled ballistic particles (molten sparks & tumbling ground debris) updated on one Heartbeat.
+type BallisticItem = {
+	part: Part,
+	pos: Vector3,
+	vel: Vector3,
+	gravity: number,
+	age: number,
+	lifetime: number,
+	spin: Vector3?,
+	angles: Vector3,
+}
+local activeBallistics: { BallisticItem } = {}
+
+RunService.Heartbeat:Connect(function(dt: number)
+	if #activeBallistics == 0 then
+		return
+	end
+	local step = math.min(dt, 0.05)
+	for i = #activeBallistics, 1, -1 do
+		local item = activeBallistics[i]
+		item.age += step
+		if item.age >= item.lifetime or not item.part.Parent then
+			if item.part.Parent then
+				item.part:Destroy()
+			end
+			table.remove(activeBallistics, i)
+		else
+			item.vel = Vector3.new(item.vel.X, item.vel.Y - item.gravity * step, item.vel.Z)
+			item.pos += item.vel * step
+			local t = item.age / item.lifetime
+			item.part.Transparency = math.clamp(0.1 + t * 0.9, 0, 1)
+			if item.spin then
+				item.angles += item.spin * step
+				item.part.CFrame = CFrame.new(item.pos) * CFrame.Angles(item.angles.X, item.angles.Y, item.angles.Z)
+			elseif item.vel.Magnitude > 0.2 then
+				item.part.CFrame = CFrame.lookAt(item.pos, item.pos + item.vel)
+			else
+				item.part.Position = item.pos
+			end
+		end
+	end
+end)
+
+local function spawnBallisticBurst(origin: Vector3, count: number, color: Color3, speedMin: number, speedMax: number, gravity: number, lifetime: number, isDebris: boolean)
+	for _ = 1, count do
+		local part = createVfxPart(if isDebris then "FNABKDebrisCubeVFX" else "FNABKBallisticSparkVFX", color, 0.1)
+		if isDebris then
+			part.Material = Enum.Material.Slate
+			part.Size = Vector3.new(0.32, 0.32, 0.32)
+		else
+			part.Size = Vector3.new(0.08, 0.08, 0.65)
+		end
+		local dir = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(0.25, 1.15), rng:NextNumber(-1, 1))
+		if dir.Magnitude < 0.01 then
+			dir = Vector3.yAxis
+		end
+		local vel = dir.Unit * rng:NextNumber(speedMin, speedMax)
+		part.CFrame = CFrame.lookAt(origin, origin + vel)
+		table.insert(activeBallistics, {
+			part = part,
+			pos = origin,
+			vel = vel,
+			gravity = gravity,
+			age = 0,
+			lifetime = lifetime * rng:NextNumber(0.8, 1.15),
+			spin = if isDebris then Vector3.new(rng:NextNumber(-9, 9), rng:NextNumber(-9, 9), rng:NextNumber(-9, 9)) else nil,
+			angles = Vector3.zero,
+		})
+	end
+end
+
 uvFeedback.OnClientEvent:Connect(function(code: unknown)
 	if code == "UVStunned" then
 		spawnUVCone()
+		local root = getLocalRoot()
+		if root then
+			for i = 1, 3 do
+				local endPos = (root.CFrame * CFrame.new((i - 2) * 2.2, rng:NextNumber(-0.5, 1.0), -10)).Position
+				spawnLightningBolt(root.Position + Vector3.new(0, 0.5, 0), endPos, Color3.fromRGB(180, 115, 255), 5, 0.16)
+			end
+		end
 	end
 end)
 
@@ -443,15 +573,22 @@ bindRemote("FirearmVFX", function(shooter: unknown, origin: unknown, endPosition
 	end
 end)
 
--- 5. Baton swing Trail + melee hit burst
-local BATON_TRAIL_NAME = "FNABKBatonTrail"
-local batonTrail: Trail? = nil
+-- 5. Electro-Baton dual layered Trail + energy glow + melee clash VFX
+local BATON_CORE_TRAIL = "FNABKBatonCoreTrail"
+local BATON_RIBBON_TRAIL = "FNABKBatonRibbonTrail"
+local batonCoreTrail: Trail? = nil
+local batonRibbonTrail: Trail? = nil
+local batonGlowLight: PointLight? = nil
 local batonTrailVersion = 0
 
 local function attachBatonTrail(handle: BasePart)
-	local existing = handle:FindFirstChild(BATON_TRAIL_NAME)
-	if existing and existing:IsA("Trail") then
-		batonTrail = existing
+	local existingCore = handle:FindFirstChild(BATON_CORE_TRAIL)
+	local existingRibbon = handle:FindFirstChild(BATON_RIBBON_TRAIL)
+	local existingLight = handle:FindFirstChild("FNABKBatonGlow")
+	if existingCore and existingCore:IsA("Trail") and existingRibbon and existingRibbon:IsA("Trail") then
+		batonCoreTrail = existingCore
+		batonRibbonTrail = existingRibbon
+		batonGlowLight = if existingLight and existingLight:IsA("PointLight") then existingLight else nil
 		return
 	end
 
@@ -459,35 +596,69 @@ local function attachBatonTrail(handle: BasePart)
 	if not top or not top:IsA("Attachment") then
 		local att = Instance.new("Attachment")
 		att.Name = "TrailTop"
-		att.Position = Vector3.new(0, 0.9, 0)
+		att.Position = Vector3.new(0, 1.35, 0)
 		att.Parent = handle
 		top = att
+	end
+
+	local mid = handle:FindFirstChild("TrailMid")
+	if not mid or not mid:IsA("Attachment") then
+		local att = Instance.new("Attachment")
+		att.Name = "TrailMid"
+		att.Position = Vector3.new(0, 0.2, 0)
+		att.Parent = handle
+		mid = att
 	end
 
 	local bottom = handle:FindFirstChild("TrailBottom")
 	if not bottom or not bottom:IsA("Attachment") then
 		local att = Instance.new("Attachment")
 		att.Name = "TrailBottom"
-		att.Position = Vector3.new(0, -0.4, 0)
+		att.Position = Vector3.new(0, -0.35, 0)
 		att.Parent = handle
 		bottom = att
 	end
 
-	local trail = Instance.new("Trail")
-	trail.Name = BATON_TRAIL_NAME
-	trail.Attachment0 = top :: Attachment
-	trail.Attachment1 = bottom :: Attachment
-	trail.Lifetime = 0.16
-	trail.LightEmission = 0.85
-	trail.MinLength = 0.05
-	trail.Enabled = false
-	trail.Color = ColorSequence.new(Color3.fromRGB(220, 250, 255), Color3.fromRGB(75, 220, 245))
-	trail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.15),
+	local core = Instance.new("Trail")
+	core.Name = BATON_CORE_TRAIL
+	core.Attachment0 = top :: Attachment
+	core.Attachment1 = mid :: Attachment
+	core.Lifetime = 0.14
+	core.LightEmission = 1
+	core.MinLength = 0.04
+	core.Enabled = false
+	core.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(140, 242, 255))
+	core.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.05),
 		NumberSequenceKeypoint.new(1, 1),
 	})
-	trail.Parent = handle
-	batonTrail = trail
+	core.Parent = handle
+	batonCoreTrail = core
+
+	local ribbon = Instance.new("Trail")
+	ribbon.Name = BATON_RIBBON_TRAIL
+	ribbon.Attachment0 = top :: Attachment
+	ribbon.Attachment1 = bottom :: Attachment
+	ribbon.Lifetime = 0.24
+	ribbon.LightEmission = 0.9
+	ribbon.MinLength = 0.04
+	ribbon.Enabled = false
+	ribbon.Color = ColorSequence.new(Color3.fromRGB(40, 200, 255), Color3.fromRGB(20, 120, 255))
+	ribbon.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	ribbon.Parent = handle
+	batonRibbonTrail = ribbon
+
+	local glow = Instance.new("PointLight")
+	glow.Name = "FNABKBatonGlow"
+	glow.Color = Color3.fromRGB(80, 220, 255)
+	glow.Brightness = 0.7
+	glow.Range = 6
+	glow.Shadows = false
+	glow.Parent = handle
+	batonGlowLight = glow
 end
 
 local function inspectBatonTool(tool: Instance)
@@ -507,17 +678,24 @@ local function inspectBatonTool(tool: Instance)
 end
 
 local function watchLocalCharacter(character: Model)
-	batonTrail = nil
+	batonCoreTrail = nil
+	batonRibbonTrail = nil
+	batonGlowLight = nil
 	for _, child in ipairs(character:GetChildren()) do
 		inspectBatonTool(child)
 	end
 	character.ChildAdded:Connect(inspectBatonTool)
 	character.ChildRemoved:Connect(function(child: Instance)
 		if child:IsA("Tool") and child.Name == "Baton" then
-			if batonTrail then
-				batonTrail.Enabled = false
+			if batonCoreTrail then
+				batonCoreTrail.Enabled = false
 			end
-			batonTrail = nil
+			if batonRibbonTrail then
+				batonRibbonTrail.Enabled = false
+			end
+			batonCoreTrail = nil
+			batonRibbonTrail = nil
+			batonGlowLight = nil
 		end
 	end)
 end
@@ -528,16 +706,31 @@ end
 localPlayer.CharacterAdded:Connect(watchLocalCharacter)
 
 local function activateBatonTrail()
-	local trail = batonTrail
-	if not trail or not trail.Parent then
-		return
-	end
+	local core = batonCoreTrail
+	local ribbon = batonRibbonTrail
+	local glow = batonGlowLight
 	batonTrailVersion += 1
 	local version = batonTrailVersion
-	trail.Enabled = true
-	task.delay(0.26, function()
-		if batonTrailVersion == version and trail.Parent then
-			trail.Enabled = false
+	if core and core.Parent then
+		core.Enabled = true
+	end
+	if ribbon and ribbon.Parent then
+		ribbon.Enabled = true
+	end
+	if glow and glow.Parent and not isReducedFlash() then
+		glow.Brightness = 2.2
+	end
+	task.delay(0.28, function()
+		if batonTrailVersion == version then
+			if core and core.Parent then
+				core.Enabled = false
+			end
+			if ribbon and ribbon.Parent then
+				ribbon.Enabled = false
+			end
+			if glow and glow.Parent then
+				glow.Brightness = 0.7
+			end
 		end
 	end)
 end
@@ -589,7 +782,7 @@ local function spawnMeleeHitBurst()
 	end
 end
 
--- 3D directional Baton slash crescent matching the 3-hit martial combo.
+-- 5-segment curved double-layered energy crescent matching the 3-hit martial combo.
 local function spawnBatonSlashArc(combo: number)
 	if isReducedFlash() then
 		return
@@ -603,77 +796,133 @@ local function spawnBatonSlashArc(combo: number)
 		then CFrame.Angles(0, 0, math.rad(-32))
 		elseif combo == 2 then CFrame.Angles(0, 0, math.rad(148))
 		else CFrame.Angles(0, 0, math.rad(90))
-	local arcColor = if combo == 3 then Color3.fromRGB(255, 224, 125) else Color3.fromRGB(115, 238, 255)
+	local coreColor = Color3.new(1, 1, 1)
+	local ribbonColor = if combo == 3 then Color3.fromRGB(255, 200, 85) else Color3.fromRGB(45, 200, 255)
 	local baseCF = root.CFrame * CFrame.new(0, 0.4, -2.5) * tilt
 
-	for seg = -1, 1 do
-		local arc = createVfxPart("FNABKSlashArcVFX", arcColor, 0.12)
-		arc.Size = Vector3.new(1.5, 0.08, 0.34)
-		local segAngle = CFrame.Angles(0, math.rad(seg * 26), 0)
+	for seg = -2, 2 do
+		local segAngle = CFrame.Angles(0, math.rad(seg * 18), 0)
 		local startCF = baseCF * segAngle * CFrame.new(0, 0, -0.45)
-		local endCF = baseCF * segAngle * CFrame.new(0, 0, -1.25)
-		arc.CFrame = startCF
+		local endCF = baseCF * segAngle * CFrame.new(0, 0, -1.45)
 
-		local tween = TweenService:Create(
-			arc,
-			TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{
-				CFrame = endCF,
-				Size = Vector3.new(2.05, 0.04, 0.44),
-				Transparency = 1,
-			}
-		)
-		tween:Play()
-		Debris:AddItem(arc, 0.2)
+		local core = createVfxPart("FNABKSlashCoreVFX", coreColor, 0.08)
+		core.Size = Vector3.new(1.05, 0.05, 0.16)
+		core.CFrame = startCF
+		TweenService:Create(core, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = endCF,
+			Size = Vector3.new(1.35, 0.03, 0.22),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(core, 0.2)
+
+		local ribbon = createVfxPart("FNABKSlashRibbonVFX", ribbonColor, 0.28)
+		ribbon.Size = Vector3.new(1.2, 0.08, 0.46)
+		ribbon.CFrame = startCF * CFrame.new(0, 0, 0.12)
+		TweenService:Create(ribbon, TweenInfo.new(0.19, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = endCF * CFrame.new(0, 0, 0.15),
+			Size = Vector3.new(1.55, 0.04, 0.65),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(ribbon, 0.21)
 	end
 end
 
--- UBG-inspired impact shockwave ring, radial burst spikes, and enemy hit-flash highlight.
+-- 4-point star-cross clash flare, jagged lightning bolts, ballistic sparks, debris, and double ground shockwave.
 local function spawnImpactShockwave(hitPos: Vector3, isDefeat: boolean, targetModel: Instance?)
-	local shockColor = if isDefeat then Color3.fromRGB(255, 185, 80) else Color3.fromRGB(115, 238, 255)
-	local ring = createVfxPart("FNABKImpactShockwaveVFX", shockColor, if isReducedFlash() then 0.55 else 0.16)
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Size = Vector3.new(0.14, 1.2, 1.2)
-	ring.CFrame = CFrame.new(hitPos) * CFrame.Angles(0, 0, math.rad(90))
+	local shockColor = if isDefeat then Color3.fromRGB(255, 190, 75) else Color3.fromRGB(95, 232, 255)
+	local groundPos = Vector3.new(hitPos.X, hitPos.Y - 2, hitPos.Z)
+	local downParams = RaycastParams.new()
+	downParams.FilterType = Enum.RaycastFilterType.Exclude
+	local ignored: { Instance } = {}
+	if localPlayer.Character then
+		table.insert(ignored, localPlayer.Character)
+	end
+	if targetModel and targetModel:IsA("Model") then
+		table.insert(ignored, targetModel)
+	end
+	downParams.FilterDescendantsInstances = ignored
+	downParams.RespectCanCollide = true
+	local groundHit = Workspace:Raycast(hitPos + Vector3.new(0, 1, 0), Vector3.new(0, -12, 0), downParams)
+	if groundHit then
+		groundPos = groundHit.Position + Vector3.new(0, 0.06, 0)
+	end
 
-	local endDiameter = if isDefeat then 9.5 else 6.8
-	local ringTween = TweenService:Create(
-		ring,
-		TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{
-			Size = Vector3.new(0.06, endDiameter, endDiameter),
-			Transparency = 1,
-		}
-	)
-	ringTween:Play()
-	Debris:AddItem(ring, 0.24)
+	-- Double concentric ground shockwave rings
+	for idx = 0, 1 do
+		local delaySec = idx * 0.06
+		local function emitRing()
+			local ring = createVfxPart("FNABKImpactShockwaveVFX", shockColor, if isReducedFlash() then 0.55 else 0.18)
+			ring.Shape = Enum.PartType.Cylinder
+			ring.Size = Vector3.new(0.14, 1.2, 1.2)
+			ring.CFrame = CFrame.new(groundPos) * CFrame.Angles(0, 0, math.rad(90))
+			local endDiam = (if isDefeat then 10.5 else 7.5) * (if idx == 1 then 0.72 else 1)
+			TweenService:Create(ring, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Size = Vector3.new(0.05, endDiam, endDiam),
+				Transparency = 1,
+			}):Play()
+			Debris:AddItem(ring, 0.26)
+		end
+		if delaySec == 0 then
+			emitRing()
+		else
+			task.delay(delaySec, emitRing)
+		end
+	end
 
 	if not isReducedFlash() then
+		-- 4-point anisotropic star-cross clash flare
+		local cam = Workspace.CurrentCamera
+		local flareCF = if cam then CFrame.lookAt(hitPos, cam.CFrame.Position) else CFrame.new(hitPos)
+		local coreBall = createVfxPart("FNABKClashCoreVFX", Color3.new(1, 1, 1), 0.05)
+		coreBall.Shape = Enum.PartType.Ball
+		coreBall.Size = Vector3.new(0.65, 0.65, 0.65)
+		coreBall.CFrame = flareCF
+		TweenService:Create(coreBall, TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(1.8, 1.8, 1.8),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(coreBall, 0.14)
+
+		local hBlade = createVfxPart("FNABKClashStarH", shockColor, 0.08)
+		hBlade.Size = Vector3.new(if isDefeat then 9.2 else 7.2, 0.14, 0.14)
+		hBlade.CFrame = flareCF
+		TweenService:Create(hBlade, TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(1.5, 0.04, 0.04),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(hBlade, 0.14)
+
+		local vBlade = createVfxPart("FNABKClashStarV", Color3.new(1, 1, 1), 0.08)
+		vBlade.Size = Vector3.new(0.14, if isDefeat then 6.8 else 5.2, 0.14)
+		vBlade.CFrame = flareCF
+		TweenService:Create(vBlade, TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(0.04, 1.2, 0.04),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(vBlade, 0.14)
+
 		local flashLight = Instance.new("PointLight")
 		flashLight.Color = shockColor
-		flashLight.Brightness = if isDefeat then 4 else 2.5
-		flashLight.Range = 16
+		flashLight.Brightness = if isDefeat then 4.5 else 3
+		flashLight.Range = 18
 		flashLight.Shadows = false
-		flashLight.Parent = ring
+		flashLight.Parent = coreBall
 
-		for i = 1, 6 do
-			local angle = (i - 1) * math.pi / 3 + rng:NextNumber(-0.18, 0.18)
-			local dir = Vector3.new(math.cos(angle), rng:NextNumber(-0.35, 0.55), math.sin(angle)).Unit
-			local spike = createVfxPart("FNABKImpactSpikeVFX", shockColor, 0.08)
-			spike.Size = Vector3.new(0.09, 0.09, if isDefeat then 1.3 else 0.9)
-			local targetPos = hitPos + dir * (if isDefeat then 3.2 else 2.2)
-			spike.CFrame = CFrame.lookAt(hitPos, targetPos)
+		-- Jagged lightning bolts
+		local boltCount = if isDefeat then 4 else 2
+		for _ = 1, boltCount do
+			local dir = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-0.4, 0.9), rng:NextNumber(-1, 1))
+			if dir.Magnitude < 0.01 then
+				dir = Vector3.xAxis
+			end
+			spawnLightningBolt(hitPos, hitPos + dir.Unit * rng:NextNumber(3.5, 6.2), shockColor, 5, 0.14)
+		end
 
-			local spikeTween = TweenService:Create(
-				spike,
-				TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{
-					CFrame = CFrame.lookAt(targetPos, targetPos + dir),
-					Transparency = 1,
-				}
-			)
-			spikeTween:Play()
-			Debris:AddItem(spike, 0.2)
+		-- Molten ballistic spark shower + ground debris cubes
+		spawnBallisticBurst(hitPos, if isDefeat then 16 else 10, Color3.fromRGB(255, 225, 130), 18, 34, 42, 0.36, false)
+		local combo = localPlayer:GetAttribute("FNABKSwingCombo")
+		if isDefeat or combo == 3 then
+			spawnBallisticBurst(groundPos, 6, Color3.fromRGB(50, 56, 64), 10, 22, 55, 0.45, true)
 		end
 	end
 
@@ -685,7 +934,7 @@ local function spawnImpactShockwave(hitPos: Vector3, isDefeat: boolean, targetMo
 		local hitFlash = Instance.new("Highlight")
 		hitFlash.Name = "FNABKHitFlash"
 		hitFlash.FillColor = if isDefeat then Color3.fromRGB(255, 215, 130) else Color3.new(1, 1, 1)
-		hitFlash.FillTransparency = if isReducedFlash() then 0.65 else 0.2
+		hitFlash.FillTransparency = if isReducedFlash() then 0.65 else 0.18
 		hitFlash.OutlineColor = shockColor
 		hitFlash.OutlineTransparency = 0
 		hitFlash.DepthMode = Enum.HighlightDepthMode.Occluded
@@ -694,6 +943,17 @@ local function spawnImpactShockwave(hitPos: Vector3, isDefeat: boolean, targetMo
 		Debris:AddItem(hitFlash, 0.09)
 	end
 end
+
+localPlayer:GetAttributeChangedSignal("FNABKPreviewCombatHit"):Connect(function()
+	local mode = localPlayer:GetAttribute("FNABKPreviewCombatHit")
+	if mode == "Hit" or mode == "Defeated" then
+		localPlayer:SetAttribute("FNABKPreviewCombatHit", nil)
+		local root = getLocalRoot()
+		if root then
+			spawnImpactShockwave((root.CFrame * CFrame.new(0, 0.5, -4.5)).Position, mode == "Defeated", nil)
+		end
+	end
+end)
 
 localPlayer:GetAttributeChangedSignal("FNABKSwingSeq"):Connect(function()
 	local raw = localPlayer:GetAttribute("FNABKSwingCombo")

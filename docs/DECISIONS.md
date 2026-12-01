@@ -261,3 +261,12 @@
   - `src/client/CombatAnimation.client.luau`: Added `AnimationConstraint` + `Motor6D` support, procedural Baton guard stance, 3-hit martial Baton combo (`FNABKSwingCombo`/`FNABKSwingSeq`) with micro hitstop on confirmed hits/defeats, and player hit recoil flinch.
   - `src/server/CombatService.luau`, `src/client/WorldVFX.client.luau`, `src/client/CameraJuice.client.luau`: Added `CombatVFX` broadcast, directional 3D Baton slash arcs, expanding impact shockwave rings, 6 radial burst spikes, `FNABKHitFlash` enemy highlight, and `CameraJuice` impact FOV punch + trauma shake (all respecting `FNABKReducedFlash`).
 - Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
+
+## CR-024 — Sprint 7: Neon Clash & Anime Impact 3D Combat VFX
+
+- Date: 2026-12-01
+- Context: Upgraded close-quarters Baton combat presentation and UV stun feedback using reference visual signatures (layered energy ribbon trails, star-cross clash flares, ballistic sparks, jagged lightning, double shockwaves, and brief anime speed-line impact frames) with zero asset uploads.
+- Changes:
+  - `src/client/WorldVFX.client.luau`: Added dual-layered `FNABKBatonCoreTrail` / `FNABKBatonRibbonTrail` + `FNABKBatonGlow`, 5-segment curved double-layered slash crescents, 4-point anisotropic star-cross clash flare, procedural jagged lightning bolts (`Beam`s on impact & UV stun), pooled `Heartbeat` ballistic molten sparks & tumbling ground debris cubes, and double concentric ground shockwaves.
+  - `src/client/ImpactFrames.client.luau`: Added pre-allocated 24-ray peripheral radial speed-lines (`DisplayOrder = 22`) for heavy finishers and Combo 3 slams, suppressed when `FNABKReducedFlash` is enabled.
+- Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
