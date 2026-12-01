@@ -1,8 +1,12 @@
 --!strict
--- Bottom-center tactical action bar: equipped weapon, UV [F], Scanner [Q], and Medkit [H].
+-- Bottom-center unified hotbar & tactical action bar: custom weapon slots [1..5], UV [F], Scanner [Q], Medkit [H].
+-- Disables Roblox's default CoreGui Backpack so there is zero bottom-center overlap.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
 
 local localPlayer = Players.LocalPlayer
 local shared = ReplicatedStorage:WaitForChild("FNABKShared")
@@ -14,12 +18,54 @@ local uvFeedback = remotes:WaitForChild("UVFeedback") :: RemoteEvent
 local scannerFeedback = remotes:WaitForChild("ScannerFeedback") :: RemoteEvent
 local medkitRequest = remotes:WaitForChild("MedkitRequest") :: RemoteEvent
 
-local WEAPON_LABELS: { [string]: string } = {
+-- Disable Roblox default Backpack UI reliably (CoreScripts may register slightly after LocalScript start).
+task.spawn(function()
+	for _ = 1, 12 do
+		local ok = pcall(function()
+			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+		end)
+		if ok and not StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Backpack) then
+			break
+		end
+		task.wait(0.25)
+	end
+end)
+
+local EXCLUDED_TOOLS: { [string]: boolean } = {
+	["UV Device"] = true,
+	["Scanner"] = true,
+}
+
+local TOOL_PRIORITY: { [string]: number } = {
+	Baton = 1,
+	Pistol = 2,
+	Rifle = 3,
+	Shotgun = 4,
+}
+
+local TOOL_LABELS: { [string]: string } = {
 	Baton = "BATON",
 	Pistol = "PISTOL",
 	Rifle = "RIFLE",
 	Shotgun = "SHOTGUN",
 }
+
+local NUMBER_KEYS: { Enum.KeyCode } = {
+	Enum.KeyCode.One,
+	Enum.KeyCode.Two,
+	Enum.KeyCode.Three,
+	Enum.KeyCode.Four,
+	Enum.KeyCode.Five,
+}
+
+local MAX_WEAPON_SLOTS = 5
+
+local function playUIClick()
+	local bus = SoundService:FindFirstChild("FNABKAudioBus")
+	if bus and bus:IsA("BindableEvent") then
+		bus:Fire("UIClick")
+	end
+end
 
 local gui = UITheme.createScreenGui("FNABKActionBar", 6)
 
@@ -27,8 +73,14 @@ local strip = Instance.new("Frame")
 strip.Name = "ActionStrip"
 strip.AnchorPoint = Vector2.new(0.5, 1)
 strip.Position = UDim2.new(0.5, 0, 1, -12)
-strip.Size = UDim2.fromOffset(356, 46)
+strip.Size = UDim2.fromOffset(0, 46)
+strip.AutomaticSize = Enum.AutomaticSize.X
 UITheme.stylePanel(strip, UITheme.Colors.Surface, 3)
+local stripPad = strip:FindFirstChild("PanelPadding") :: UIPadding?
+if stripPad then
+	stripPad.PaddingLeft = UDim.new(0, 6)
+	stripPad.PaddingRight = UDim.new(0, 6)
+end
 strip.Parent = gui
 
 local layout = Instance.new("UIListLayout")
@@ -47,7 +99,7 @@ type TileRefs = {
 	status: TextLabel,
 }
 
-local function createTile(name: string, order: number, headerText: string, clickable: boolean): TileRefs
+local function createTile(name: string, order: number, width: number, headerText: string, clickable: boolean): TileRefs
 	local frame: Frame | TextButton
 	if clickable then
 		local button = Instance.new("TextButton")
@@ -62,7 +114,7 @@ local function createTile(name: string, order: number, headerText: string, click
 	end
 	frame.Name = name
 	frame.LayoutOrder = order
-	frame.Size = UDim2.fromOffset(84, 40)
+	frame.Size = UDim2.fromOffset(width, 40)
 	frame.ClipsDescendants = true
 	frame.Parent = strip
 
@@ -107,72 +159,176 @@ local function createTile(name: string, order: number, headerText: string, click
 	}
 end
 
-local equippedTile = createTile("EquippedTile", 1, "EQUIPPED", false)
-local uvTile = createTile("UVTile", 2, "UV [F]", false)
-local scanTile = createTile("ScanTile", 3, "SCAN [Q]", false)
-local medkitTile = createTile("MedkitTile", 4, "[H]", true)
+-- Dynamic weapon hotbar slots (LayoutOrder 1..5).
+local weaponTiles: { TileRefs } = {}
+local slotTools: { [number]: Tool? } = {}
 
--- Equipped weapon tracking with clean character connection lifecycle.
-local characterConnections: { RBXScriptConnection } = {}
-
-local function clearCharacterConnections()
-	for _, conn in ipairs(characterConnections) do
-		conn:Disconnect()
+local function toggleToolEquip(tool: Tool?)
+	if not tool or not tool.Parent then
+		return
 	end
-	table.clear(characterConnections)
+	if localPlayer:GetAttribute("FNABKDowned") == true or localPlayer:GetAttribute("FNABKEliminated") == true then
+		return
+	end
+	local character = localPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not character or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	playUIClick()
+	if tool.Parent == character then
+		humanoid:UnequipTools()
+	else
+		humanoid:EquipTool(tool)
+	end
 end
 
-local function refreshEquipped()
+for i = 1, MAX_WEAPON_SLOTS do
+	local tile = createTile("WeaponSlot_" .. tostring(i), i, 78, string.format("[%d]", i), true)
+	tile.frame.Visible = false
+	if tile.frame:IsA("TextButton") then
+		tile.frame.Activated:Connect(function()
+			toggleToolEquip(slotTools[i])
+		end)
+	end
+	table.insert(weaponTiles, tile)
+end
+
+local divider = Instance.new("Frame")
+divider.Name = "HotbarDivider"
+divider.LayoutOrder = 10
+divider.Size = UDim2.fromOffset(1, 28)
+divider.BackgroundColor3 = UITheme.Colors.Accent
+divider.BackgroundTransparency = 0.65
+divider.BorderSizePixel = 0
+divider.Parent = strip
+
+local uvTile = createTile("UVTile", 11, 82, "UV [F]", false)
+local scanTile = createTile("ScanTile", 12, 82, "SCAN [Q]", false)
+local medkitTile = createTile("MedkitTile", 13, 86, "[H]", true)
+
+-- Collect and sort player weapon tools deterministically.
+local function refreshHotbar()
 	local character = localPlayer.Character
-	local activeLabel: string? = nil
-	if character then
-		for toolName, displayName in pairs(WEAPON_LABELS) do
-			local child = character:FindFirstChild(toolName)
-			if child and child:IsA("Tool") then
-				activeLabel = displayName
-				break
+	local backpack = localPlayer:FindFirstChildOfClass("Backpack")
+	local found: { Tool } = {}
+	local seen: { [Tool]: boolean } = {}
+
+	local function collect(container: Instance?)
+		if not container then
+			return
+		end
+		for _, child in ipairs(container:GetChildren()) do
+			if child:IsA("Tool") and not EXCLUDED_TOOLS[child.Name] and not seen[child] then
+				seen[child] = true
+				table.insert(found, child)
 			end
 		end
 	end
 
-	if activeLabel then
-		equippedTile.status.Text = activeLabel
-		equippedTile.status.TextColor3 = UITheme.Colors.TextPrimary
-		equippedTile.stroke.Color = UITheme.Colors.Accent
-		equippedTile.stroke.Transparency = 0.05
-		equippedTile.stroke.Thickness = 1.5
-	else
-		equippedTile.status.Text = "UNARMED"
-		equippedTile.status.TextColor3 = UITheme.Colors.TextMuted
-		equippedTile.stroke.Color = UITheme.Colors.Accent
-		equippedTile.stroke.Transparency = 0.65
-		equippedTile.stroke.Thickness = 1
+	collect(character)
+	collect(backpack)
+
+	table.sort(found, function(a: Tool, b: Tool): boolean
+		local pa = TOOL_PRIORITY[a.Name] or 100
+		local pb = TOOL_PRIORITY[b.Name] or 100
+		if pa ~= pb then
+			return pa < pb
+		end
+		return a.Name < b.Name
+	end)
+
+	local visibleCount = math.min(#found, MAX_WEAPON_SLOTS)
+	divider.Visible = visibleCount > 0
+
+	for i = 1, MAX_WEAPON_SLOTS do
+		local tile = weaponTiles[i]
+		local tool = if i <= visibleCount then found[i] else nil
+		slotTools[i] = tool
+		if tool then
+			local isEquipped = character ~= nil and tool.Parent == character
+			tile.frame.Visible = true
+			tile.status.Text = TOOL_LABELS[tool.Name] or string.upper(tool.Name)
+			if isEquipped then
+				tile.frame.BackgroundColor3 = UITheme.Colors.Accent
+				tile.frame:SetAttribute("UIThemeBaseColor", UITheme.Colors.Accent)
+				tile.frame.BackgroundTransparency = 0.45
+				tile.status.TextColor3 = UITheme.Colors.TextPrimary
+				tile.header.TextColor3 = UITheme.Colors.TextPrimary
+				tile.stroke.Color = UITheme.Colors.Accent
+				tile.stroke.Transparency = 0
+				tile.stroke.Thickness = 2
+			else
+				tile.frame.BackgroundColor3 = UITheme.Colors.SurfaceAlt
+				tile.frame:SetAttribute("UIThemeBaseColor", UITheme.Colors.SurfaceAlt)
+				tile.frame.BackgroundTransparency = 0.05
+				tile.status.TextColor3 = UITheme.Colors.TextMuted
+				tile.header.TextColor3 = UITheme.Colors.TextMuted
+				tile.stroke.Color = UITheme.Colors.Accent
+				tile.stroke.Transparency = 0.55
+				tile.stroke.Thickness = 1
+			end
+		else
+			tile.frame.Visible = false
+		end
 	end
 end
 
-local function bindCharacter(character: Model?)
-	clearCharacterConnections()
-	if character then
-		table.insert(characterConnections, character.ChildAdded:Connect(function(child: Instance)
-			if child:IsA("Tool") then
-				refreshEquipped()
-			end
-		end))
-		table.insert(characterConnections, character.ChildRemoved:Connect(function(child: Instance)
-			if child:IsA("Tool") then
-				refreshEquipped()
-			end
-		end))
+local containerConnections: { RBXScriptConnection } = {}
+
+local function clearContainerConnections()
+	for _, conn in ipairs(containerConnections) do
+		conn:Disconnect()
 	end
-	refreshEquipped()
+	table.clear(containerConnections)
 end
 
-localPlayer.CharacterAdded:Connect(bindCharacter)
+local function watchContainer(container: Instance?)
+	if not container then
+		return
+	end
+	table.insert(containerConnections, container.ChildAdded:Connect(function(child: Instance)
+		if child:IsA("Tool") then
+			refreshHotbar()
+		end
+	end))
+	table.insert(containerConnections, container.ChildRemoved:Connect(function(child: Instance)
+		if child:IsA("Tool") then
+			refreshHotbar()
+		end
+	end))
+end
+
+local function rebindContainers()
+	clearContainerConnections()
+	watchContainer(localPlayer.Character)
+	watchContainer(localPlayer:FindFirstChildOfClass("Backpack"))
+	refreshHotbar()
+end
+
+localPlayer.CharacterAdded:Connect(rebindContainers)
 localPlayer.CharacterRemoving:Connect(function()
-	clearCharacterConnections()
-	refreshEquipped()
+	task.defer(rebindContainers)
 end)
-bindCharacter(localPlayer.Character)
+localPlayer.ChildAdded:Connect(function(child: Instance)
+	if child:IsA("Backpack") then
+		rebindContainers()
+	end
+end)
+rebindContainers()
+
+-- Number-key hotbar switching (1..5) matching our custom slots.
+UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+	if gameProcessed or UserInputService:GetFocusedTextBox() then
+		return
+	end
+	for index, keyCode in ipairs(NUMBER_KEYS) do
+		if input.KeyCode == keyCode then
+			toggleToolEquip(slotTools[index])
+			return
+		end
+	end
+end)
 
 -- UV & Scanner cooldown state.
 local uvCooldownEnd = 0
@@ -222,12 +378,14 @@ local function refreshMedkit()
 		medkitTile.stroke.Color = UITheme.Colors.Accent
 		medkitTile.stroke.Transparency = 0.1
 		medkitTile.frame.BackgroundColor3 = UITheme.Colors.Accent
+		medkitTile.frame:SetAttribute("UIThemeBaseColor", UITheme.Colors.Accent)
 		medkitTile.frame.BackgroundTransparency = 0.45
 	else
 		medkitTile.status.TextColor3 = UITheme.Colors.TextMuted
 		medkitTile.stroke.Color = UITheme.Colors.Accent
 		medkitTile.stroke.Transparency = 0.65
 		medkitTile.frame.BackgroundColor3 = UITheme.Colors.SurfaceAlt
+		medkitTile.frame:SetAttribute("UIThemeBaseColor", UITheme.Colors.SurfaceAlt)
 		medkitTile.frame.BackgroundTransparency = UITheme.PanelTransparency
 	end
 end
