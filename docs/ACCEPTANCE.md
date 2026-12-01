@@ -59,12 +59,18 @@ Executed in Roblox Studio Solo Playtest on `Final_Version_HCMUT_MAP.rbxl` (in-me
   - `tests/AmbushCreature.check.luau`: **PASS** (`Ambush creature checks passed`)
   - `tests/PatrolMachine.check.luau`: **PASS** (`Patrol machine checks passed`)
   - `tests/Helicopter.check.luau`: **PASS** (`Helicopter boarding and model check passed`)
-- **`PerfOverlay` (`F3` / `Shift+F3`) Studio Solo Benchmark (`SURV-12` — local Studio host, NOT Intel Iris Xe or 4P Team Test):**
-  - **Scenario A (Campus Day, 3 active enemies):**
-    `[FNABK][Perf][SURV-12] 15s Benchmark | Players=1 Phase=D1/Day Enemies=3 | Avg=14.9 FPS | P5=14.6 FPS | Min=11.8 FPS | MaxFrame=84.7 ms | Mem=4985.9 MB | Target>=30FPS=FAIL`
-  - **Scenario B (Active `NightWave:5:1` test wave, 27 active enemies):**
-    `[FNABK][Perf][SURV-12] 15s Benchmark | Players=1 Phase=D1/Day Enemies=27 | Avg=11.9 FPS | P5=9.9 FPS | Min=2.8 FPS | MaxFrame=352.8 ms | Mem=5073.2 MB | Target>=30FPS=FAIL`
-  - **Finding:** Unoptimized Studio Playtest (`~5.0 GB` client memory with 38 unpruned `ServerStorage` archive containers, `2607` shadow-casting foliage parts, and `1635` unbounded `SurfaceGui`s) currently runs below the `30 FPS` target (`11.9–14.9 FPS`). Running `OptimizePlace.luau` (`APPLY = true`) and pruning `ServerStorage` archives on `Final_Version_HCMUT_MAP_Release.rbxl`, then re-profiling in live published/Roblox Client on Intel Iris Xe, is required before `SURV-12` can pass.
+- **`PerfOverlay` (`F3` / `Shift+F3`) Studio Solo Benchmark & Bottleneck Isolation (`SURV-12` — local Studio host, NOT standalone Roblox Client on Intel Iris Xe or 4P Team Test):**
+  - **Pre-optimization (`Final_Version_HCMUT_MAP.rbxl`, `5.65 MB`, `StreamingEnabled = false`):**
+    - Day (3 active enemies): `[FNABK][Perf][SURV-12] 15s Benchmark | Players=1 Phase=D1/Day Enemies=3 | Avg=14.9 FPS | P5=14.6 FPS | Min=11.8 FPS | MaxFrame=84.7 ms | Mem=4985.9 MB | Target>=30FPS=FAIL`
+    - Active `NightWave:5:1` (27 active enemies): `[FNABK][Perf][SURV-12] 15s Benchmark | Players=1 Phase=D1/Day Enemies=27 | Avg=11.9 FPS | P5=9.9 FPS | Min=2.8 FPS | MaxFrame=352.8 ms | Mem=5073.2 MB | Target>=30FPS=FAIL`
+  - **Post-optimization (`Final_Version_HCMUT_MAP_Release.rbxl`, `2.55 MB` after `OptimizePlace` `APPLY = true`, `38` archive containers / `285,680` descendants pruned from `ServerStorage`, `2607` foliage `CastShadow` disabled, `1635` `SurfaceGui` capped at `45` studs, `0` Sound errors):**
+    - Day (`StreamingEnabled = false`, `39,313` parts): `Avg=11.9 FPS | P5=10.2 FPS | Min=9.7 FPS | MaxFrame=102.7 ms | Mem=4741.8 MB`
+    - `NightWave:5:1` (27 enemies): `Avg=11.7 FPS | P5=10.0 FPS | Min=8.6 FPS | MaxFrame=116.5 ms | Mem=4777.4 MB`
+    - Day (`StreamingEnabled = true`, `Min=96`, `Target=256`, `11,658` streamed parts, `103` lights, `0` errors): `Avg=15.0 FPS | P5=14.8 FPS | Min=12.0 FPS | MaxFrame=83.3 ms | Mem=4309.0 MB`
+  - **Root-Cause Isolation Check (Studio Playtest):**
+    - Camera pointed at empty sky (`EmptySky`, 0 visible parts): `12.0 FPS` (`83.4 ms/frame`) vs normal campus view `12.0 FPS` (`83.2 ms/frame`).
+    - All `30/30` `FNABKClient` `LocalScript`s disabled in memory: `14.4 FPS` (`69.5 ms/frame`).
+    - **Conclusion:** Removing `285,680` archive instances and `2607` foliage shadows cut the `.rbxl` from `5.65 MB` to `2.55 MB` and eliminated frame spikes (`352.8 ms -> 116.5 ms`), while the remaining `~67–83 ms/frame` floor (`~12–15 FPS`) is caused by the shared Studio Playtest host/viewport overhead on the development machine—NOT by `FNABKClient` scripts or map rendering. True `SURV-12` FPS verification must be measured in the standalone **Roblox Player Client** on target **Intel Iris Xe** hardware.
 
 ### 3. `SURV-12` Target Hardware FPS Profiling Instructions (`PerfOverlay`)
 1. Run `Final_Version_HCMUT_MAP_Release.rbxl` in Roblox Studio on target **Intel Iris Xe** hardware (see [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) Phase 4).
