@@ -35,13 +35,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install Rokit toolchain (rojo, lune, selene, stylua, luau-lsp from rokit.toml)
-        uses: paradoxum-games/setup-rokit@v3
+        shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ROKIT_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          cache: true
+        run: |
+          set -euo pipefail
+          curl -sSfL "https://github.com/rojo-rbx/rokit/releases/download/v1.2.0/rokit-1.2.0-linux-x86_64.zip" -o /tmp/rokit.zip
+          unzip -oq /tmp/rokit.zip -d /tmp/rokit-bin
+          chmod +x /tmp/rokit-bin/rokit
+          /tmp/rokit-bin/rokit self-install
+          echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
+          "$HOME/.rokit/bin/rokit" install --no-trust-check
       - name: Build place with Rojo (no Studio, no upload)
         run: rojo build default.project.json -o /tmp/fnabk-ci.rbxl
       - name: Verify Rojo sourcemap and luau-lsp
