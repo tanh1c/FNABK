@@ -1,22 +1,25 @@
 --!strict
 -- Local presentation of the server's replicated crouch state for all players.
+-- Supports both modern R15 AnimationConstraint rigs and legacy Motor6D R15/R6 rigs.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 type PoseJoint = Motor6D | AnimationConstraint
 type CachedJoint = {
 	joint: PoseJoint,
-	pose: CFrame,
+	offset: CFrame,
 }
 type CharacterCache = {
 	character: Model,
 	humanoid: Humanoid?,
 	animator: Animator?,
+	rigType: Enum.HumanoidRigType?,
 	joints: { CachedJoint },
 	jointsLoaded: boolean,
 	runningSound: Sound?,
 	baseVolume: number?,
-	poseApplied: boolean,
+	crouchAlpha: number,
+	cameraAdjusted: boolean,
 }
 
 local CROUCH_ANIM_IDS: { [string]: boolean } = {
@@ -24,23 +27,38 @@ local CROUCH_ANIM_IDS: { [string]: boolean } = {
 	["rbxassetid://134199951542913"] = true,
 }
 
+local localPlayer = Players.LocalPlayer
 local caches: { [Model]: CharacterCache } = {}
 
+local R15_OFFSETS: { [string]: CFrame } = {
+	Root = CFrame.new(0, -1.05, 0),
+	Waist = CFrame.Angles(math.rad(-32), 0, 0),
+	Neck = CFrame.Angles(math.rad(24), 0, 0),
+	LeftHip = CFrame.Angles(math.rad(68), 0, 0),
+	RightHip = CFrame.Angles(math.rad(68), 0, 0),
+	LeftKnee = CFrame.Angles(math.rad(-102), 0, 0),
+	RightKnee = CFrame.Angles(math.rad(-102), 0, 0),
+	LeftAnkle = CFrame.Angles(math.rad(34), 0, 0),
+	RightAnkle = CFrame.Angles(math.rad(34), 0, 0),
+	LeftShoulder = CFrame.Angles(math.rad(14), 0, 0),
+	RightShoulder = CFrame.Angles(math.rad(14), 0, 0),
+}
+
+local R6_OFFSETS: { [string]: CFrame } = {
+	RootJoint = CFrame.new(0, -0.95, 0) * CFrame.Angles(math.rad(22), 0, 0),
+	["Left Hip"] = CFrame.Angles(0, 0, math.rad(-55)),
+	["Right Hip"] = CFrame.Angles(0, 0, math.rad(55)),
+}
+
 local function collectJoints(character: Model, humanoid: Humanoid): { CachedJoint }
-	local rigNames = if humanoid.RigType == Enum.HumanoidRigType.R15
-		then { "Waist", "LeftHip", "RightHip" }
-		else { "Left Hip", "Right Hip" }
-	local wanted: { [string]: boolean } = {}
-	for _, name in ipairs(rigNames) do
-		wanted[name] = true
-	end
+	local tableMap = if humanoid.RigType == Enum.HumanoidRigType.R15 then R15_OFFSETS else R6_OFFSETS
 	local joints: { CachedJoint } = {}
 	for _, descendant in ipairs(character:GetDescendants()) do
-		if wanted[descendant.Name] and (descendant:IsA("Motor6D") or descendant:IsA("AnimationConstraint")) then
-			local angle = math.rad(if descendant.Name == "Waist" then 20 else -35)
+		local offset = tableMap[descendant.Name]
+		if offset and (descendant:IsA("Motor6D") or descendant:IsA("AnimationConstraint")) then
 			table.insert(joints, {
 				joint = descendant,
-				pose = CFrame.Angles(angle, 0, 0),
+				offset = offset,
 			})
 		end
 	end
@@ -56,6 +74,7 @@ local function refreshCache(cache: CharacterCache)
 	end
 	local humanoid = cache.humanoid
 	if humanoid then
+		cache.rigType = humanoid.RigType
 		if not cache.animator or not cache.animator.Parent then
 			cache.animator = humanoid:FindFirstChildOfClass("Animator")
 		end
@@ -91,11 +110,13 @@ local function getCache(character: Model): CharacterCache
 		character = character,
 		humanoid = nil,
 		animator = nil,
+		rigType = nil,
 		joints = {},
 		jointsLoaded = false,
 		runningSound = nil,
 		baseVolume = nil,
-		poseApplied = false,
+		crouchAlpha = 0,
+		cameraAdjusted = false,
 	}
 	caches[character] = entry
 	refreshCache(entry)
@@ -107,12 +128,8 @@ local function clearCache(character: Model)
 	if not entry then
 		return
 	end
-	if entry.poseApplied then
-		for _, item in ipairs(entry.joints) do
-			if item.joint.Parent then
-				item.joint.Transform = CFrame.identity
-			end
-		end
+	if entry.cameraAdjusted and entry.humanoid and entry.humanoid.Parent then
+		entry.humanoid.CameraOffset = Vector3.zero
 	end
 	caches[character] = nil
 end
@@ -151,7 +168,10 @@ local function crouchAnimationPlaying(animator: Animator?): boolean
 end
 
 -- Apply after Animator evaluation and before the physics joint transform batch.
-RunService.PreSimulation:Connect(function()
+RunService.PreSimulation:Connect(function(dt: number)
+	local step = math.min(dt, 0.1)
+	local blendRate = 1 - math.exp(-step * 18)
+
 	for _, player in ipairs(Players:GetPlayers()) do
 		local character = player.Character
 		if not character then
@@ -163,22 +183,32 @@ RunService.PreSimulation:Connect(function()
 		end
 
 		local crouching = player:GetAttribute("FNABKCrouching") == true
-		if crouching and not crouchAnimationPlaying(cache.animator) then
+		local customAnimActive = crouchAnimationPlaying(cache.animator)
+		local targetAlpha = if crouching and not customAnimActive then 1 else 0
+		cache.crouchAlpha += (targetAlpha - cache.crouchAlpha) * blendRate
+		if math.abs(targetAlpha - cache.crouchAlpha) < 0.005 then
+			cache.crouchAlpha = targetAlpha
+		end
+
+		local alpha = cache.crouchAlpha
+		if alpha > 0.001 then
 			for _, item in ipairs(cache.joints) do
 				if item.joint.Parent then
-					-- Override the animation pose only while crouched; the normal Animator
-					-- resumes after the state changes. R6 and R15 use different joint names.
-					item.joint.Transform = item.pose
+					local scaled = CFrame.identity:Lerp(item.offset, alpha)
+					-- Multiply onto Animator output so idle/walk animations blend naturally with stealth crouch.
+					item.joint.Transform = item.joint.Transform * scaled
 				end
 			end
-			cache.poseApplied = true
-		elseif cache.poseApplied then
-			for _, item in ipairs(cache.joints) do
-				if item.joint.Parent then
-					item.joint.Transform = CFrame.identity
-				end
+		end
+
+		if player == localPlayer and cache.humanoid and cache.humanoid.Parent then
+			if alpha > 0.001 then
+				cache.humanoid.CameraOffset = Vector3.new(0, -1.05 * alpha, 0)
+				cache.cameraAdjusted = true
+			elseif cache.cameraAdjusted then
+				cache.humanoid.CameraOffset = Vector3.zero
+				cache.cameraAdjusted = false
 			end
-			cache.poseApplied = false
 		end
 
 		local sound = cache.runningSound
