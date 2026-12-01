@@ -70,6 +70,24 @@ function FirearmService.Start(ctx: Context)
 	heldWeapons.Name = "FNABKDisconnectedFirearms"
 	heldWeapons.Parent = ServerStorage
 
+	local remotesFolder = ReplicatedStorage:FindFirstChild("FNABKRemotes")
+	if not remotesFolder then
+		local folder = Instance.new("Folder")
+		folder.Name = "FNABKRemotes"
+		folder.Parent = ReplicatedStorage
+		remotesFolder = folder
+	end
+	local existingFirearmVfx = remotesFolder:FindFirstChild("FirearmVFX")
+	local firearmVfx: RemoteEvent
+	if existingFirearmVfx and existingFirearmVfx:IsA("RemoteEvent") then
+		firearmVfx = existingFirearmVfx
+	else
+		local created = Instance.new("RemoteEvent")
+		created.Name = "FirearmVFX"
+		created.Parent = remotesFolder
+		firearmVfx = created
+	end
+
 	local ammunition = Instance.new("Folder")
 	ammunition.Name = "Ammunition"
 	ammunition.Parent = map
@@ -343,13 +361,16 @@ function FirearmService.Start(ctx: Context)
 				if math.abs(unitDirection.Y) > 0.99 then Vector3.xAxis else Vector3.yAxis
 			)
 			local totals: { [Model]: number } = {}
+			local endPositions: { Vector3 } = {}
 			local pellets = if state.kind == "Shotgun" then 6 else 1
 			for i = 1, pellets do
 				local angle = (i - 1) * math.pi / 3
 				local ray = if pellets == 1
 					then unitDirection
 					else (unitDirection + aim.RightVector * math.cos(angle) * 0.025 + aim.UpVector * math.sin(angle) * 0.025).Unit
-				local hit = Workspace:Raycast(origin, ray * (if pellets == 1 then 300 else 65), params)
+				local range = if pellets == 1 then 300 else 65
+				local hit = Workspace:Raycast(origin, ray * range, params)
+				table.insert(endPositions, if hit then hit.Position else origin + ray * range)
 				local instance = hit and hit.Instance
 				while instance and instance ~= Workspace do
 					if instance:IsA("Model")
@@ -401,6 +422,7 @@ function FirearmService.Start(ctx: Context)
 			elseif lastHitHealth then
 				feedback:FireClient(player, "Hit", string.format("%d HP", lastHitHealth))
 			end
+			firearmVfx:FireAllClients(player, origin, endPositions, state.kind, defeatedAny or lastHitHealth ~= nil)
 			if wrongful then
 				trust.Value = math.max(0, trust.Value - (config.wrongfulHitTrustPenalty or 10))
 				local alert = roundState:FindFirstChild("Alert")
