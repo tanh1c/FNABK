@@ -149,6 +149,7 @@ local function createMimic(
 	mimic.PrimaryPart = root
 	mimic:SetAttribute("NPCType", "Mimic")
 	mimic:SetAttribute("MimicState", "Disguise")
+	mimic:SetAttribute("MimicMaxHealth", maximumHealth)
 	mimic:SetAttribute("MimicHealth", maximumHealth)
 	mimic.Parent = parent
 	local spawnPosition = position or Vector3.new(8, 2.5, 0)

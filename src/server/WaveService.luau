@@ -279,7 +279,10 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 					enemy:SetAttribute("WaveKind", kind)
 					local healthKey = if kind == "Mimic" then "MimicHealth" else "EnemyHealth"
 					local stateKey = if kind == "Mimic" then "MimicState" else "EnemyState"
-					enemy:SetAttribute(healthKey, if kind == "Creature" then 60 elseif kind == "Machine" then 90 else 75)
+					local maxHealthKey = if kind == "Mimic" then "MimicMaxHealth" else "EnemyMaxHealth"
+					local initialHealth = if kind == "Creature" then 60 elseif kind == "Machine" then 90 else 75
+					enemy:SetAttribute(maxHealthKey, initialHealth)
+					enemy:SetAttribute(healthKey, initialHealth)
 					enemy:SetAttribute(stateKey, "Chase")
 					enemy.Parent = folder
 					task.spawn(function()

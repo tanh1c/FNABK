@@ -10,6 +10,7 @@ function Creature.Start(map: Folder, position: Vector3, damage: (Player, number)
 	local enemy = Instance.new("Model")
 	enemy.Name = "ListeningCreature"
 	enemy:SetAttribute("NPCType", "Creature")
+	enemy:SetAttribute("EnemyMaxHealth", 60)
 	enemy:SetAttribute("EnemyHealth", 60)
 	enemy:SetAttribute("EnemyState", "Hidden")
 	local root = Instance.new("Part")

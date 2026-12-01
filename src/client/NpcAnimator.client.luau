@@ -7,14 +7,17 @@ local Workspace = game:GetService("Workspace")
 
 local sharedFolder = ReplicatedStorage:WaitForChild("FNABKShared")
 local AnimationCurves = require(sharedFolder:WaitForChild("AnimationCurves"))
+local EnemyVisuals = require(script.Parent:WaitForChild("EnemyVisuals"))
 
 local CULL_DISTANCE_STUDS = 160
 local TELEPORT_SNAP_STUDS = 18
 local ATTACK_DURATION = 0.44
 local FLINCH_DURATION = 0.24
-local REVEAL_DURATION = 0.30
+local HEAVY_FLINCH_DURATION = 0.36
+local REVEAL_DURATION = 0.45
 local TWITCH_PERIOD = 3.4
 local TWITCH_DURATION = 0.42
+local EYE_LOCK_RANGE = 45
 
 type JointRole =
 	"Waist"
@@ -70,6 +73,43 @@ type GrayboxRig = {
 	eyes: { { part: BasePart, offset: CFrame } },
 }
 
+type EnemyVisualAttachment = {
+	part: BasePart,
+	host: BasePart,
+	offset: CFrame,
+}
+
+type EnemyVisualHosts = {
+	root: BasePart,
+	torso: BasePart?,
+	head: BasePart?,
+	leftHand: BasePart?,
+	rightHand: BasePart?,
+}
+
+type EnemyVisualState = {
+	state: string,
+	windup: boolean,
+	windupAlpha: number,
+	attackActive: boolean,
+	hpRatio: number,
+	stunned: boolean,
+	defeated: boolean,
+	disguised: boolean,
+	reducedFlash: boolean,
+	now: number,
+	dt: number,
+}
+
+type EnemyVisualHandle = {
+	attachments: { EnemyVisualAttachment },
+	updateState: (state: EnemyVisualState) -> (),
+	triggerAttackSlash: (originCF: CFrame) -> (),
+	triggerRevealBurst: (pos: Vector3) -> (),
+	triggerDefeatBurst: (pos: Vector3) -> (),
+	destroy: () -> (),
+}
+
 type TrackedNPC = {
 	model: Model,
 	root: BasePart,
@@ -84,16 +124,24 @@ type TrackedNPC = {
 	attackTimer: number,
 	attackSeqCount: number,
 	hitFlinchTimer: number,
+	flinchDuration: number,
+	flinchDirX: number,
+	flinchHeavy: boolean,
+	knockbackZ: number,
+	windupAlpha: number,
 	revealTimer: number,
 	defeatAlpha: number,
+	defeatBurstPlayed: boolean,
 	headLookYaw: number,
 	headLookPitch: number,
+	maxHealth: number?,
 	lastEnemyHealth: number?,
 	lastMimicHealth: number?,
 	lastSurvivorHealth: number?,
 	lastMimicState: string?,
 	subRigs: { SubRig },
 	grayboxRig: GrayboxRig?,
+	visuals: EnemyVisualHandle?,
 	connections: { RBXScriptConnection },
 }
 
@@ -353,31 +401,140 @@ local function buildGrayboxRig(npc: Model, npcRoot: BasePart): GrayboxRig?
 	}
 end
 
+local function isHostileType(npcType: string): boolean
+	return npcType == "Mimic" or npcType == "Creature" or npcType == "Machine"
+end
+
+local function getCurrentHealth(model: Model, npcType: string): number?
+	local key = if npcType == "Mimic" then "MimicHealth" else "EnemyHealth"
+	local hp = model:GetAttribute(key)
+	if typeof(hp) == "number" then
+		return hp
+	end
+	return nil
+end
+
+local function getHpRatio(entry: TrackedNPC): number
+	if not isHostileType(entry.npcType) then
+		return 1
+	end
+	local hp = getCurrentHealth(entry.model, entry.npcType)
+	if not hp then
+		return 1
+	end
+	if not entry.maxHealth or hp > entry.maxHealth then
+		entry.maxHealth = hp
+	end
+	local maxHp = entry.maxHealth :: number
+	if maxHp <= 0 then
+		return 0
+	end
+	return math.clamp(hp / maxHp, 0, 1)
+end
+
+local function triggerDefeatBurstOnce(entry: TrackedNPC)
+	if entry.defeatBurstPlayed then
+		return
+	end
+	entry.defeatBurstPlayed = true
+	if entry.visuals then
+		entry.visuals.triggerDefeatBurst(entry.smoothedRootCF.Position)
+	end
+end
+
+local function findSubRigPart(subRig: SubRig, names: { string }, roles: { JointRole }): BasePart?
+	for _, name in ipairs(names) do
+		local found = subRig.model:FindFirstChild(name, true)
+		if found and found:IsA("BasePart") then
+			return found
+		end
+	end
+	for _, role in ipairs(roles) do
+		for _, node in ipairs(subRig.nodes) do
+			if node.role == role and node.part1.Parent then
+				return node.part1
+			end
+		end
+	end
+	return nil
+end
+
+local function resolveHostLimbs(entry: TrackedNPC): EnemyVisualHosts
+	local hosts: EnemyVisualHosts = {
+		root = entry.root,
+	}
+
+	if entry.npcType == "Mimic" then
+		local rig = entry.grayboxRig
+		if rig then
+			hosts.torso = rig.torso
+			hosts.head = rig.head
+			for _, limb in ipairs(rig.limbs) do
+				if limb.role == "LeftShoulder" or limb.part.Name == "LeftArm" then
+					hosts.leftHand = limb.part
+				elseif limb.role == "RightShoulder" or limb.part.Name == "RightArm" then
+					hosts.rightHand = limb.part
+				end
+			end
+		end
+		return hosts
+	end
+
+	for _, subRig in ipairs(entry.subRigs) do
+		if subRig.model.Parent then
+			hosts.torso = findSubRigPart(subRig, { "UpperTorso", "Torso" }, { "Waist" })
+			hosts.head = findSubRigPart(subRig, { "Head" }, { "Neck" })
+			hosts.leftHand = findSubRigPart(subRig, { "LeftHand", "Left Arm" }, { "LeftWrist", "LeftElbow", "LeftShoulder" })
+			hosts.rightHand = findSubRigPart(subRig, { "RightHand", "Right Arm" }, { "RightWrist", "RightElbow", "RightShoulder" })
+			break
+		end
+	end
+
+	return hosts
+end
+
+local function attachVisuals(entry: TrackedNPC)
+	if entry.visuals then
+		entry.visuals.destroy()
+		entry.visuals = nil
+	end
+	if not isHostileType(entry.npcType) then
+		return
+	end
+	entry.visuals = EnemyVisuals.attach(entry.model, entry.npcType, resolveHostLimbs(entry))
+end
+
 local function unregisterNPC(model: Model)
 	local entry = tracked[model]
 	if not entry then
 		return
 	end
 	tracked[model] = nil
+	if entry.visuals then
+		entry.visuals.destroy()
+		entry.visuals = nil
+	end
 	for _, conn in ipairs(entry.connections) do
 		conn:Disconnect()
 	end
 	table.clear(entry.connections)
 end
 
-local function attachSubModel(entry: TrackedNPC, child: Instance)
+local function attachSubModel(entry: TrackedNPC, child: Instance): boolean
 	if not child:IsA("Model") then
-		return
+		return false
 	end
 	for _, existing in ipairs(entry.subRigs) do
 		if existing.model == child then
-			return
+			return false
 		end
 	end
 	local rig = buildSubRig(entry.root, child)
 	if rig then
 		table.insert(entry.subRigs, rig)
+		return true
 	end
+	return false
 end
 
 local function registerNPC(model: Model)
@@ -391,11 +548,15 @@ local function registerNPC(model: Model)
 	end
 
 	npcSeedCounter += 1
+	local npcTypeStr = npcType :: string
 	local initialMimicState = model:GetAttribute("MimicState")
+	local initialEnemyHp = if typeof(model:GetAttribute("EnemyHealth")) == "number" then model:GetAttribute("EnemyHealth") :: number else nil
+	local initialMimicHp = if typeof(model:GetAttribute("MimicHealth")) == "number" then model:GetAttribute("MimicHealth") :: number else nil
+	local initialMaxHp = if npcTypeStr == "Mimic" then initialMimicHp else initialEnemyHp
 	local entry: TrackedNPC = {
 		model = model,
 		root = root,
-		npcType = npcType :: string,
+		npcType = npcTypeStr,
 		smoothedRootCF = root.CFrame,
 		lastServerPos = root.Position,
 		lastServerMoveAt = os.clock(),
@@ -406,16 +567,24 @@ local function registerNPC(model: Model)
 		attackTimer = ATTACK_DURATION,
 		attackSeqCount = 0,
 		hitFlinchTimer = FLINCH_DURATION,
+		flinchDuration = FLINCH_DURATION,
+		flinchDirX = -1,
+		flinchHeavy = false,
+		knockbackZ = 0,
+		windupAlpha = 0,
 		revealTimer = REVEAL_DURATION,
 		defeatAlpha = 0,
+		defeatBurstPlayed = false,
 		headLookYaw = 0,
 		headLookPitch = 0,
-		lastEnemyHealth = if typeof(model:GetAttribute("EnemyHealth")) == "number" then model:GetAttribute("EnemyHealth") :: number else nil,
-		lastMimicHealth = if typeof(model:GetAttribute("MimicHealth")) == "number" then model:GetAttribute("MimicHealth") :: number else nil,
+		maxHealth = initialMaxHp,
+		lastEnemyHealth = initialEnemyHp,
+		lastMimicHealth = initialMimicHp,
 		lastSurvivorHealth = if typeof(model:GetAttribute("SurvivorHealth")) == "number" then model:GetAttribute("SurvivorHealth") :: number else nil,
 		lastMimicState = if typeof(initialMimicState) == "string" then initialMimicState else nil,
 		subRigs = {},
 		grayboxRig = buildGrayboxRig(model, root),
+		visuals = nil,
 		connections = {},
 	}
 	tracked[model] = entry
@@ -423,18 +592,24 @@ local function registerNPC(model: Model)
 	for _, child in ipairs(model:GetChildren()) do
 		attachSubModel(entry, child)
 	end
+	attachVisuals(entry)
 
 	table.insert(entry.connections, model.ChildAdded:Connect(function(child: Instance)
 		if child:IsA("Model") then
 			task.defer(function()
 				if tracked[model] == entry and child.Parent == model then
-					attachSubModel(entry, child)
+					if attachSubModel(entry, child) then
+						attachVisuals(entry)
+					end
 				end
 			end)
 		elseif child:IsA("BasePart") and not entry.grayboxRig then
 			task.defer(function()
 				if tracked[model] == entry then
 					entry.grayboxRig = buildGrayboxRig(model, entry.root)
+					if entry.grayboxRig then
+						attachVisuals(entry)
+					end
 				end
 			end)
 		end
@@ -443,20 +618,39 @@ local function registerNPC(model: Model)
 	table.insert(entry.connections, model:GetAttributeChangedSignal("EnemyAttackSeq"):Connect(function()
 		entry.attackTimer = 0
 		entry.attackSeqCount += 1
+		if entry.visuals then
+			entry.visuals.triggerAttackSlash(entry.smoothedRootCF)
+		end
 	end))
 
 	table.insert(entry.connections, model:GetAttributeChangedSignal("EnemyHealth"):Connect(function()
 		local hp = model:GetAttribute("EnemyHealth")
-		if typeof(hp) == "number" and entry.lastEnemyHealth and hp < entry.lastEnemyHealth then
-			entry.hitFlinchTimer = 0
+		if typeof(hp) == "number" then
+			if not entry.maxHealth or hp > entry.maxHealth then
+				entry.maxHealth = hp
+			end
+			if entry.lastEnemyHealth and hp < entry.lastEnemyHealth then
+				entry.hitFlinchTimer = 0
+			end
+			if hp <= 0 then
+				triggerDefeatBurstOnce(entry)
+			end
 		end
 		entry.lastEnemyHealth = if typeof(hp) == "number" then hp else nil
 	end))
 
 	table.insert(entry.connections, model:GetAttributeChangedSignal("MimicHealth"):Connect(function()
 		local hp = model:GetAttribute("MimicHealth")
-		if typeof(hp) == "number" and entry.lastMimicHealth and hp < entry.lastMimicHealth then
-			entry.hitFlinchTimer = 0
+		if typeof(hp) == "number" then
+			if not entry.maxHealth or hp > entry.maxHealth then
+				entry.maxHealth = hp
+			end
+			if entry.lastMimicHealth and hp < entry.lastMimicHealth then
+				entry.hitFlinchTimer = 0
+			end
+			if hp <= 0 then
+				triggerDefeatBurstOnce(entry)
+			end
 		end
 		entry.lastMimicHealth = if typeof(hp) == "number" then hp else nil
 	end))
@@ -473,8 +667,11 @@ local function registerNPC(model: Model)
 		local nextState = model:GetAttribute("MimicState")
 		if typeof(nextState) == "string" then
 			local prev = entry.lastMimicState
-			if (prev == "Disguise" or prev == "Suspicious") and (nextState == "Chase" or nextState == "Attack") then
+			if (prev == "Disguise" or prev == "Suspicious") and (nextState == "Chase" or nextState == "Attack" or nextState == "Search") then
 				entry.revealTimer = 0
+				if entry.visuals then
+					entry.visuals.triggerRevealBurst(entry.smoothedRootCF.Position)
+				end
 			end
 			entry.lastMimicState = nextState
 		end
@@ -532,6 +729,135 @@ Workspace.ChildAdded:Connect(function(child: Instance)
 	end
 end)
 
+local function applyDirectionalFlinch(entry: TrackedNPC, sourcePos: Vector3?, isHeavy: boolean)
+	local dirX = -1
+	if sourcePos then
+		local localHit = entry.smoothedRootCF:PointToObjectSpace(sourcePos)
+		if math.abs(localHit.X) > 0.05 then
+			dirX = math.clamp(-localHit.X / math.max(math.abs(localHit.X), 0.5), -1, 1)
+		elseif (entry.attackSeqCount % 2) == 1 then
+			dirX = 1
+		end
+	end
+	entry.flinchDirX = dirX
+	entry.flinchHeavy = isHeavy
+	entry.flinchDuration = if isHeavy then HEAVY_FLINCH_DURATION else FLINCH_DURATION
+	entry.hitFlinchTimer = 0
+	entry.knockbackZ = if isHeavy then 0.65 else 0.38
+end
+
+local function bindRemotesFolder(remotes: Instance)
+	local boundCombat = false
+	local boundFirearm = false
+
+	local function tryBind(child: Instance)
+		if not boundCombat and child.Name == "CombatVFX" and child:IsA("RemoteEvent") then
+			boundCombat = true
+			child.OnClientEvent:Connect(function(attacker: unknown, hitPos: unknown, isDefeat: unknown, targetModel: unknown)
+				if typeof(targetModel) ~= "Instance" or not targetModel:IsA("Model") then
+					return
+				end
+				local entry = tracked[targetModel]
+				if not entry then
+					return
+				end
+				local sourcePos: Vector3? = nil
+				if typeof(attacker) == "Instance" and attacker:IsA("Player") and attacker.Character then
+					local attackerRoot = attacker.Character:FindFirstChild("HumanoidRootPart")
+					if attackerRoot and attackerRoot:IsA("BasePart") then
+						sourcePos = attackerRoot.Position
+					end
+				end
+				if not sourcePos and typeof(hitPos) == "Vector3" then
+					sourcePos = hitPos
+				end
+				local comboAttr = if typeof(attacker) == "Instance" then attacker:GetAttribute("FNABKSwingCombo") else nil
+				local combo = if typeof(comboAttr) == "number" then comboAttr else 1
+				local defeatFlag = isDefeat == true
+				applyDirectionalFlinch(entry, sourcePos, combo == 3 or defeatFlag)
+				if defeatFlag then
+					triggerDefeatBurstOnce(entry)
+				end
+			end)
+		elseif not boundFirearm and child.Name == "FirearmVFX" and child:IsA("RemoteEvent") then
+			boundFirearm = true
+			child.OnClientEvent:Connect(function(_shooter: unknown, origin: unknown, endPositions: unknown, weaponKind: unknown, hitEnemy: unknown)
+				if hitEnemy ~= true or typeof(endPositions) ~= "table" or typeof(origin) ~= "Vector3" then
+					return
+				end
+				local isHeavy = weaponKind == "Shotgun"
+				local hitEntries: { [TrackedNPC]: boolean } = {}
+				for _, endPos in ipairs(endPositions :: { unknown }) do
+					if typeof(endPos) == "Vector3" then
+						local bestEntry: TrackedNPC? = nil
+						local bestDist = 4.5
+						for _, entry in pairs(tracked) do
+							if isHostileType(entry.npcType) then
+								local d = (entry.smoothedRootCF.Position - endPos).Magnitude
+								if d < bestDist then
+									bestDist = d
+									bestEntry = entry
+								end
+							end
+						end
+						if bestEntry and not hitEntries[bestEntry] then
+							hitEntries[bestEntry] = true
+							applyDirectionalFlinch(bestEntry, origin, isHeavy)
+						end
+					end
+				end
+			end)
+		end
+	end
+
+	for _, child in ipairs(remotes:GetChildren()) do
+		tryBind(child)
+	end
+	remotes.ChildAdded:Connect(tryBind)
+end
+
+local existingRemotes = ReplicatedStorage:FindFirstChild("FNABKRemotes")
+if existingRemotes then
+	bindRemotesFolder(existingRemotes)
+end
+ReplicatedStorage.ChildAdded:Connect(function(child: Instance)
+	if child.Name == "FNABKRemotes" then
+		bindRemotesFolder(child)
+	end
+end)
+
+local function updateHeadEyeLock(entry: TrackedNPC, active: boolean, dt: number): (number, number)
+	local targetYaw, targetPitch = 0, 0
+	if active then
+		local bestDist = EYE_LOCK_RANGE
+		local bestPos: Vector3? = nil
+		local selfPos = entry.smoothedRootCF.Position
+		for _, player in ipairs(Players:GetPlayers()) do
+			local char = player.Character
+			if char then
+				local hum = char:FindFirstChildOfClass("Humanoid")
+				local hrp = char:FindFirstChild("HumanoidRootPart")
+				if hum and hum.Health > 0 and hrp and hrp:IsA("BasePart") then
+					local d = (hrp.Position - selfPos).Magnitude
+					if d <= bestDist then
+						bestDist = d
+						bestPos = hrp.Position
+					end
+				end
+			end
+		end
+		if bestPos then
+			local rel = entry.smoothedRootCF:PointToObjectSpace(bestPos)
+			targetYaw = math.clamp(math.atan2(-rel.X, -rel.Z), math.rad(-45), math.rad(45))
+			targetPitch = math.clamp(math.atan2(rel.Y, math.sqrt(rel.X * rel.X + rel.Z * rel.Z)), math.rad(-20), math.rad(20))
+		end
+	end
+	local lookAlpha = AnimationCurves.dampAlpha(8, dt)
+	entry.headLookYaw += (targetYaw - entry.headLookYaw) * lookAlpha
+	entry.headLookPitch += (targetPitch - entry.headLookPitch) * lookAlpha
+	return entry.headLookPitch, entry.headLookYaw
+end
+
 type PoseSet = {
 	rootOffset: CFrame,
 	joints: { [JointRole]: CFrame },
@@ -553,43 +879,61 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 	end
 
 	local flinch = 0
-	if entry.hitFlinchTimer < FLINCH_DURATION then
-		flinch = AnimationCurves.evalHitFlinch(AnimationCurves.clamp01(entry.hitFlinchTimer / FLINCH_DURATION))
+	if entry.hitFlinchTimer < entry.flinchDuration then
+		flinch = AnimationCurves.evalHitFlinch(AnimationCurves.clamp01(entry.hitFlinchTimer / entry.flinchDuration))
 	end
 
+	local hpRatio = getHpRatio(entry)
+
 	if npcType == "Creature" then
+		local state = entry.model:GetAttribute("EnemyState")
 		local windup = entry.model:GetAttribute("EnemyWindup") == true
-		local tremor = if windup then math.sin(now * 38) * math.rad(3.5) else 0
-		local crouchDrop = if windup then -0.55 else 0
+		local targetWindup = if windup then 1 else 0
+		entry.windupAlpha += (targetWindup - entry.windupAlpha) * AnimationCurves.dampAlpha(9, dt)
+		local wa = entry.windupAlpha
+
+		local tremor = math.sin(now * 38) * math.rad(3.5) * wa
+		local crouchDrop = -0.55 * wa
 		rootOffset = CFrame.new(0, crouchDrop + bob * 0.14 * moveAlpha, 0.25 * attackCoil - 1.15 * attackStrike)
 
-		local waistPitch = math.rad(-18 - (if windup then 10 else 0) + 12 * attackCoil - 22 * attackStrike + breath * 2.2)
+		local eyeLockActive = state == "Investigate" or state == "Chase"
+		local headPitch, headYaw = updateHeadEyeLock(entry, eyeLockActive, dt)
+
+		local waistPitch = math.rad(-18 - 10 * wa + 12 * attackCoil - 22 * attackStrike + breath * 2.2)
 		joints.Waist = CFrame.Angles(waistPitch, sway * math.rad(8) * moveAlpha + tremor, sway * math.rad(5) * moveAlpha)
-		joints.Neck = CFrame.Angles(math.rad(14 + (if windup then 8 else 0) - 8 * attackCoil + 10 * attackStrike), -sway * math.rad(5) * moveAlpha, tremor)
+		joints.Neck = CFrame.Angles(math.rad(14 + 14 * wa - 8 * attackCoil + 10 * attackStrike) + headPitch, -sway * math.rad(5) * moveAlpha + headYaw, tremor)
 
 		local armSwing = swing * math.rad(46) * moveAlpha
-		local windupArm = if windup then math.rad(-32) else 0
+		local windupArm = math.rad(-32 * wa)
 		local slashPitch = math.rad(-25 * attackCoil + 105 * attackStrike)
-		joints.LeftShoulder = CFrame.Angles(math.rad(22) + armSwing + windupArm + slashPitch, 0, math.rad(-16 - 24 * attackCoil + 18 * attackStrike))
-		joints.RightShoulder = CFrame.Angles(math.rad(22) - armSwing + windupArm + slashPitch, 0, math.rad(16 + 24 * attackCoil - 18 * attackStrike))
-		joints.LeftElbow = CFrame.Angles(math.rad(38 + (if windup then 28 else 0) + 25 * attackStrike), 0, 0)
-		joints.RightElbow = CFrame.Angles(math.rad(38 + (if windup then 28 else 0) + 25 * attackStrike), 0, 0)
+		joints.LeftShoulder = CFrame.Angles(math.rad(22) + armSwing + windupArm + slashPitch, 0, math.rad(-16 - 20 * wa - 24 * attackCoil + 18 * attackStrike))
+		joints.RightShoulder = CFrame.Angles(math.rad(22) - armSwing + windupArm + slashPitch, 0, math.rad(16 + 20 * wa + 24 * attackCoil - 18 * attackStrike))
+		joints.LeftElbow = CFrame.Angles(math.rad(38 + 28 * wa + 25 * attackStrike), 0, 0)
+		joints.RightElbow = CFrame.Angles(math.rad(38 + 28 * wa + 25 * attackStrike), 0, 0)
+		local clawCurl = math.rad(18 + 6 * math.sin(now * 3 + entry.seed) - 36 * wa + 44 * attackStrike)
+		joints.LeftWrist = CFrame.Angles(clawCurl, 0, math.rad(-10 * wa))
+		joints.RightWrist = CFrame.Angles(clawCurl, 0, math.rad(10 * wa))
 
 		local legSwing = swing * math.rad(44) * moveAlpha
 		local legBend = math.max(0, -swing) * math.rad(48) * moveAlpha
 		local oppLegBend = math.max(0, swing) * math.rad(48) * moveAlpha
-		joints.LeftHip = CFrame.Angles(legSwing + (if windup then math.rad(24) else 0), 0, 0)
-		joints.RightHip = CFrame.Angles(-legSwing + (if windup then math.rad(24) else 0), 0, 0)
-		joints.LeftKnee = CFrame.Angles(-legBend - (if windup then math.rad(36) else 0), 0, 0)
-		joints.RightKnee = CFrame.Angles(-oppLegBend - (if windup then math.rad(36) else 0), 0, 0)
+		joints.LeftHip = CFrame.Angles(legSwing + math.rad(24 * wa), 0, 0)
+		joints.RightHip = CFrame.Angles(-legSwing + math.rad(24 * wa), 0, 0)
+		joints.LeftKnee = CFrame.Angles(-legBend - math.rad(36 * wa), 0, 0)
+		joints.RightKnee = CFrame.Angles(-oppLegBend - math.rad(36 * wa), 0, 0)
+		joints.LeftAnkle = CFrame.Angles(-swing * math.rad(20) * moveAlpha, 0, 0)
+		joints.RightAnkle = CFrame.Angles(swing * math.rad(20) * moveAlpha, 0, 0)
 	elseif npcType == "Machine" then
 		local state = entry.model:GetAttribute("EnemyState")
 		local stomp = math.abs(math.sin(entry.stridePhase)) * 0.10 * moveAlpha
 		rootOffset = CFrame.new(0, -stomp, -1.10 * attackStrike)
 
+		local eyeLockActive = state == "Investigate" or state == "Chase"
+		local headPitch, headYaw = updateHeadEyeLock(entry, eyeLockActive, dt)
+
 		joints.Waist = CFrame.Angles(math.rad(-4 - 16 * attackStrike), sway * math.rad(4) * moveAlpha, sway * math.rad(5) * moveAlpha)
-		local radarYaw = if state == "Patrol" then math.sin(now * 1.4 + entry.seed) * math.rad(38) else 0
-		joints.Neck = CFrame.Angles(math.rad(4 * attackStrike), radarYaw, 0)
+		local radarYaw = if state == "Patrol" then math.sin(now * 1.4 + entry.seed) * math.rad(38) else headYaw
+		joints.Neck = CFrame.Angles(math.rad(4 * attackStrike) + headPitch, radarYaw, 0)
 
 		local armDrive = swing * math.rad(26) * moveAlpha
 		local strikeArm = math.rad(78 * attackStrike)
@@ -597,12 +941,16 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 		joints.RightShoulder = CFrame.Angles(-armDrive + strikeArm, 0, math.rad(8))
 		joints.LeftElbow = CFrame.Angles(math.rad(24 + 20 * attackStrike), 0, 0)
 		joints.RightElbow = CFrame.Angles(math.rad(24 + 20 * attackStrike), 0, 0)
+		joints.LeftWrist = CFrame.Angles(math.rad(12 + 24 * attackStrike), 0, 0)
+		joints.RightWrist = CFrame.Angles(math.rad(12 + 24 * attackStrike), 0, 0)
 
 		local legSwing = swing * math.rad(34) * moveAlpha
 		joints.LeftHip = CFrame.Angles(legSwing, 0, 0)
 		joints.RightHip = CFrame.Angles(-legSwing, 0, 0)
 		joints.LeftKnee = CFrame.Angles(-math.max(0, -swing) * math.rad(36) * moveAlpha, 0, 0)
 		joints.RightKnee = CFrame.Angles(-math.max(0, swing) * math.rad(36) * moveAlpha, 0, 0)
+		joints.LeftAnkle = CFrame.Angles(-swing * math.rad(16) * moveAlpha, 0, 0)
+		joints.RightAnkle = CFrame.Angles(swing * math.rad(16) * moveAlpha, 0, 0)
 	elseif npcType == "Mimic" then
 		local state = entry.model:GetAttribute("MimicState")
 		local disguised = state == "Disguise" or state == "Suspicious"
@@ -611,6 +959,9 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 
 		local targetDefeat = if defeated then 1 else 0
 		entry.defeatAlpha += (targetDefeat - entry.defeatAlpha) * AnimationCurves.dampAlpha(8, dt)
+
+		local eyeLockActive = state == "Suspicious" or state == "Chase" or state == "Attack" or state == "Search"
+		local headPitch, headYaw = updateHeadEyeLock(entry, eyeLockActive and not stunned and not defeated, dt)
 
 		if entry.defeatAlpha > 0.01 then
 			local d = entry.defeatAlpha
@@ -664,7 +1015,7 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 				sway * math.rad(7) * moveAlpha + slashTwist,
 				sway * math.rad(4) * moveAlpha
 			)
-			joints.Neck = CFrame.Angles(math.rad((if disguised then 2 else 12) + 8 * attackStrike), twitchYaw - slashTwist * 0.5, twitchRoll)
+			joints.Neck = CFrame.Angles(math.rad((if disguised then 2 else 12) + 8 * attackStrike) + headPitch, twitchYaw - slashTwist * 0.5 + headYaw, twitchRoll)
 
 			local armSwing = swing * math.rad(42) * moveAlpha
 			joints.LeftShoulder = CFrame.Angles(
@@ -679,12 +1030,17 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 			)
 			joints.LeftElbow = CFrame.Angles(math.rad(22 + 30 * leftSlash * attackStrike), 0, 0)
 			joints.RightElbow = CFrame.Angles(math.rad(22 + 30 * rightSlash * attackStrike), 0, 0)
+			local baseCurl = if disguised then 6 else 22
+			joints.LeftWrist = CFrame.Angles(math.rad(baseCurl + 36 * leftSlash * attackStrike), 0, 0)
+			joints.RightWrist = CFrame.Angles(math.rad(baseCurl + 36 * rightSlash * attackStrike), 0, 0)
 
 			local legSwing = swing * math.rad(42) * moveAlpha
 			joints.LeftHip = CFrame.Angles(legSwing, 0, 0)
 			joints.RightHip = CFrame.Angles(-legSwing, 0, 0)
 			joints.LeftKnee = CFrame.Angles(-math.max(0, -swing) * math.rad(44) * moveAlpha, 0, 0)
 			joints.RightKnee = CFrame.Angles(-math.max(0, swing) * math.rad(44) * moveAlpha, 0, 0)
+			joints.LeftAnkle = CFrame.Angles(-swing * math.rad(20) * moveAlpha, 0, 0)
+			joints.RightAnkle = CFrame.Angles(swing * math.rad(20) * moveAlpha, 0, 0)
 		end
 	elseif npcType == "Student" then
 		local state = entry.model:GetAttribute("StudentState")
@@ -744,11 +1100,33 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 		end
 	end
 
+	if isHostileType(npcType) and hpRatio < 0.4 and hpRatio > 0 and entry.defeatAlpha <= 0.01 then
+		local limpAlpha = AnimationCurves.clamp01((0.4 - hpRatio) / 0.4)
+		local limpDip = math.max(0, math.sin(entry.stridePhase)) * 0.16 * limpAlpha * moveAlpha
+		rootOffset = rootOffset * CFrame.new(0, -limpDip, 0)
+		joints.Waist = (joints.Waist or CFrame.identity) * CFrame.Angles(math.rad(-10 * limpAlpha), 0, math.rad(6 * limpAlpha * math.sin(entry.stridePhase)))
+		joints.LeftHip = (joints.LeftHip or CFrame.identity) * CFrame.Angles(math.rad(8 * limpAlpha), 0, 0)
+		joints.LeftKnee = (joints.LeftKnee or CFrame.identity) * CFrame.Angles(math.rad(-14 * limpAlpha), 0, 0)
+	end
+
+	if math.abs(entry.knockbackZ) > 0.001 then
+		rootOffset = rootOffset * CFrame.new(0, 0, entry.knockbackZ)
+	end
+
 	if flinch > 0.001 then
-		joints.Waist = (joints.Waist or CFrame.identity) * CFrame.Angles(math.rad(18 * flinch), math.rad(-10 * flinch), math.rad(-6 * flinch))
-		joints.Neck = (joints.Neck or CFrame.identity) * CFrame.Angles(math.rad(-14 * flinch), math.rad(8 * flinch), 0)
+		local dir = entry.flinchDirX
+		local heavyMult = if entry.flinchHeavy then 1.45 else 1.0
+		joints.Waist = (joints.Waist or CFrame.identity) * CFrame.Angles(math.rad(18 * flinch * heavyMult), math.rad(14 * dir * flinch * heavyMult), math.rad(8 * dir * flinch * heavyMult))
+		joints.Neck = (joints.Neck or CFrame.identity) * CFrame.Angles(math.rad(-14 * flinch * heavyMult), math.rad(-12 * dir * flinch * heavyMult), math.rad(-6 * dir * flinch))
 		joints.LeftShoulder = (joints.LeftShoulder or CFrame.identity) * CFrame.Angles(math.rad(24 * flinch), 0, math.rad(-14 * flinch))
 		joints.RightShoulder = (joints.RightShoulder or CFrame.identity) * CFrame.Angles(math.rad(24 * flinch), 0, math.rad(14 * flinch))
+		if entry.flinchHeavy then
+			rootOffset = rootOffset * CFrame.new(0, -0.22 * flinch, 0)
+			joints.LeftHip = (joints.LeftHip or CFrame.identity) * CFrame.Angles(math.rad(22 * flinch), 0, 0)
+			joints.RightHip = (joints.RightHip or CFrame.identity) * CFrame.Angles(math.rad(22 * flinch), 0, 0)
+			joints.LeftKnee = (joints.LeftKnee or CFrame.identity) * CFrame.Angles(math.rad(-34 * flinch), 0, 0)
+			joints.RightKnee = (joints.RightKnee or CFrame.identity) * CFrame.Angles(math.rad(-34 * flinch), 0, 0)
+		end
 	end
 
 	return {
@@ -863,11 +1241,16 @@ RunService.RenderStepped:Connect(function(dt: number)
 		if entry.attackTimer < ATTACK_DURATION then
 			entry.attackTimer += clampedDt
 		end
-		if entry.hitFlinchTimer < FLINCH_DURATION then
+		if entry.hitFlinchTimer < entry.flinchDuration then
 			entry.hitFlinchTimer += clampedDt
 		end
 		if entry.revealTimer < REVEAL_DURATION then
 			entry.revealTimer += clampedDt
+		end
+		if math.abs(entry.knockbackZ) > 0.001 then
+			entry.knockbackZ += (0 - entry.knockbackZ) * AnimationCurves.dampAlpha(11, clampedDt)
+		else
+			entry.knockbackZ = 0
 		end
 
 		local pose = computePose(entry, clampedDt, now)
@@ -881,6 +1264,36 @@ RunService.RenderStepped:Connect(function(dt: number)
 
 		if entry.grayboxRig then
 			applyGrayboxPose(entry.grayboxRig, animatedRootCF, pose)
+		end
+
+		if entry.visuals then
+			for _, att in ipairs(entry.visuals.attachments) do
+				if att.part.Parent and att.host.Parent then
+					att.part.CFrame = att.host.CFrame * att.offset
+				end
+			end
+			local stateAttr = if entry.npcType == "Mimic"
+				then model:GetAttribute("MimicState")
+				else model:GetAttribute("EnemyState")
+			local stateStr = if typeof(stateAttr) == "string"
+				then stateAttr
+				elseif entry.npcType == "Mimic" then "Disguise"
+				else "Patrol"
+			local hpRatio = getHpRatio(entry)
+			local reducedFlash = Players.LocalPlayer ~= nil and Players.LocalPlayer:GetAttribute("FNABKReducedFlash") == true
+			entry.visuals.updateState({
+				state = stateStr,
+				windup = model:GetAttribute("EnemyWindup") == true,
+				windupAlpha = entry.windupAlpha,
+				attackActive = entry.attackTimer < ATTACK_DURATION,
+				hpRatio = hpRatio,
+				stunned = stateStr == "Stunned",
+				defeated = stateStr == "Defeated" or hpRatio <= 0,
+				disguised = entry.npcType == "Mimic" and (stateStr == "Disguise" or stateStr == "Suspicious"),
+				reducedFlash = reducedFlash,
+				now = now,
+				dt = clampedDt,
+			})
 		end
 	end
 end)

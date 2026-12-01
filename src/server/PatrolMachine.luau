@@ -10,6 +10,7 @@ function Machine.Start(map: Folder, position: Vector3, damage: (Player, number) 
 	local model, root = Instance.new("Model"), Instance.new("Part")
 	model.Name = "PatrolMachine"
 	model:SetAttribute("NPCType", "Machine")
+	model:SetAttribute("EnemyMaxHealth", 90)
 	model:SetAttribute("EnemyHealth", 90)
 	model:SetAttribute("EnemyState", "Patrol")
 	root.Name, root.Size, root.Anchored, root.CanCollide = "Root", Vector3.new(2, 4, 2), true, false
