@@ -282,3 +282,13 @@
   - `src/client/CombatAnimation.client.luau`: Refactored onto `PoseComposer` with `"override"` Baton guard stance, `0.07s` combo cross-fading, full-body lunge, `RightWrist` whip-snap, `LeftShoulder`/`LeftElbow` counterbalance, confirmed-hit hitstop shudder, and `"HitFlinch"`.
   - `src/server/{AmbushCreature,PatrolMachine,MimicController,WaveService,SurvivorDefense,MimicAppearancePreview}.luau` & `src/client/NpcAnimator.client.luau`: Added lightweight `EnemyWindup` / `EnemyAttackSeq` attributes, removed rough server `head.CFrame` twitch, and added 60 FPS client-side root smoothing + zero-pop FK animation across R15/R6 `Motor6D` sub-models, skinned `Bone`s, and native graybox limbs (160-stud distance culled, server `PrimaryPart` hitboxes unchanged).
 - Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
+
+## CR-026 — Sprint 9: Weapon/Gadget Models, Strike-Synced VFX, Enemy Visuals & Health Bars
+
+- Date: 2026-12-01
+- Context: Upgraded combat visual clarity, weapon fidelity, and enemy combat readability with zero Roblox asset uploads while preserving server authority and disguised-Mimic stealth.
+- Changes:
+  - `src/server/{PickupVisuals,FirearmService,CombatService,UVService,ScannerService}.luau`: Multi-part sanitized weapon cloning (`buildWeaponTool` / `attachWeaponDisplay` with `MuzzleAttachment` & `EjectAttachment` and Night Watch tactical sights/lasers), Night Watch Electro-Baton Mk.II (`BatonTip/Mid/BaseAttachment`), and 3D handheld `UV Device` & `Scanner` models.
+  - `src/client/{CombatAnimation.client,WorldVFX.client}.luau`: Emitted `FNABKSwingStrikeSeq` at whip release (`progress >= 0.18`) for dynamically swept 7-segment curved Baton arcs + Combo 3 slam debris, muzzle-exact tracers + 3-fin star muzzle flashes + spinning brass shell casings, archetype-tinted impact sparks, and device-originated UV/Scanner VFX.
+  - `src/shared/EnemyPresentationConfig.luau`, `tests/EnemyPresentationConfig.check.luau`, `src/client/{EnemyVisuals,EnemyHealthBar.client,NpcAnimator.client}.luau`, & `src/server/{AmbushCreature,PatrolMachine,WaveService,GrayboxMap}.luau`: Added max-HP attributes, pure presentation config (`20/20` Lune checks, hiding health bars on undamaged disguised Mimics), sculpted proportional Mimic/Creature/Machine cosmetics + ground windup disc + unified `FNABKEnemyRim`, directional/heavy hit stagger + predatory eye-lock + wounded limp, and world-space segmented HP bars with `LagFill`, context windup/stun sub-bars, and floating 3D damage popups.
+- Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
