@@ -108,7 +108,9 @@ function Machine.Start(map: Folder, position: Vector3, damage: (Player, number) 
 				local ray = RaycastParams.new()
 				ray.FilterType, ray.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { model, best.Character }
 				if targetRoot and targetRoot:IsA("BasePart") and not Workspace:Raycast(root.Position, targetRoot.Position - root.Position, ray) then
-					damage(best, 18); cooldown = now + 2
+					damage(best, 18)
+					model:SetAttribute("EnemyAttackSeq", (tonumber(model:GetAttribute("EnemyAttackSeq")) or 0) + 1)
+					cooldown = now + 2
 				end
 			end
 			local delta = Vector3.new(destination.X - root.Position.X, 0, destination.Z - root.Position.Z)

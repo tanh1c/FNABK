@@ -233,6 +233,7 @@ function MimicController.Start(mimic: Model, config: MimicConfig, applyPlayerDam
 
 		nextAttackAt = now + config.mimicAttackCooldownSeconds
 		local remainingHealth = applyPlayerDamage(target.player, config.mimicDamage)
+		mimic:SetAttribute("EnemyAttackSeq", (tonumber(mimic:GetAttribute("EnemyAttackSeq")) or 0) + 1)
 		print(string.format(
 			"[FNABK][Mimic] Attack hit %s for %d; HP=%.0f",
 			target.humanoid.Parent and target.humanoid.Parent.Name or "player",

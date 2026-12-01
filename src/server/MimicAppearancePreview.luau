@@ -71,24 +71,7 @@ function MimicAppearancePreview.Attach(mimic: Model, character: Model?): boolean
 	end
 	mimic:GetAttributeChangedSignal("MimicState"):Connect(refreshReveal)
 	refreshReveal()
-	local head = visual:FindFirstChild("Head")
-	if head and head:IsA("BasePart") then
-		task.spawn(function()
-			while visual.Parent and head.Parent and mimic.Parent and mimic:GetAttribute("MimicState") ~= "Defeated" do
-				task.wait(.5)
-				local state = mimic:GetAttribute("MimicState")
-				if state == "Defeated" then break end
-				if state == "Disguise" or state == "Suspicious" then
-					-- ponytail: short rigid head twitch; replace with a reviewed rig animation.
-					local twitch = CFrame.Angles(0, 0, math.rad(12))
-					head.CFrame *= twitch
-					task.wait(.18)
-					if head.Parent then head.CFrame *= twitch:Inverse() end
-				end
-				task.wait(2.5)
-			end
-		end)
-	end
+	-- NpcAnimator.client.luau drives smooth 60 FPS Mimic idle/twitch presentation.
 	return true
 end
 

@@ -299,6 +299,7 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 							if currentState == "Stunned" then
 								lastMoveTick = os.clock()
 								windupTarget, previousTarget = nil, nil
+								if enemy:GetAttribute("EnemyWindup") == true then enemy:SetAttribute("EnemyWindup", false) end
 								task.wait(0.1)
 								continue
 							elseif currentState ~= "Chase" then break end
@@ -360,17 +361,29 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 								blocked = hit ~= nil
 								if not blocked and now >= attackAt then
 									if kind ~= "Creature" then
-										applyDamage(target, damage); attackAt = now + cooldown
+										applyDamage(target, damage)
+										enemy:SetAttribute("EnemyAttackSeq", (tonumber(enemy:GetAttribute("EnemyAttackSeq")) or 0) + 1)
+										attackAt = now + cooldown
 									elseif windupTarget ~= target then
 										windupTarget, windupAt = target, now + 1
+										enemy:SetAttribute("EnemyWindup", true)
 										notices:FireClient(target, "CREATURE PREPARING TO STRIKE", "CreatureAlert")
 									elseif now >= windupAt then
-										applyDamage(target, damage); attackAt = now + cooldown
+										enemy:SetAttribute("EnemyWindup", false)
+										applyDamage(target, damage)
+										enemy:SetAttribute("EnemyAttackSeq", (tonumber(enemy:GetAttribute("EnemyAttackSeq")) or 0) + 1)
+										attackAt = now + cooldown
 										windupTarget = nil
 									end
-								else windupTarget = nil end
+								else
+									windupTarget = nil
+									if enemy:GetAttribute("EnemyWindup") == true then enemy:SetAttribute("EnemyWindup", false) end
+								end
 							end
-							if not target or distance >= 4 then windupTarget = nil end
+							if not target or distance >= 4 then
+								windupTarget = nil
+								if enemy:GetAttribute("EnemyWindup") == true then enemy:SetAttribute("EnemyWindup", false) end
+							end
 							if (blocked or not target or distance >= 4) and delta.Magnitude > (if blocked then 0.1 else 3) then
 								local params = RaycastParams.new()
 								params.FilterType, params.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { enemy }

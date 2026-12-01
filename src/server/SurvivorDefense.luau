@@ -28,7 +28,11 @@ function Defense.attacked(student: Model, attacker: Player, applyDamage: (Player
 				local params = RaycastParams.new()
 				params.FilterType, params.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { student }
 				local hit = Workspace:Raycast(student.PrimaryPart.Position, root.Position - student.PrimaryPart.Position, params)
-				if hit and hit.Instance:IsDescendantOf(character) then applyDamage(target, 5); nextAttack = os.clock() + 2 end
+				if hit and hit.Instance:IsDescendantOf(character) then
+					applyDamage(target, 5)
+					student:SetAttribute("EnemyAttackSeq", (tonumber(student:GetAttribute("EnemyAttackSeq")) or 0) + 1)
+					nextAttack = os.clock() + 2
+				end
 			end
 			task.wait(.1)
 		end

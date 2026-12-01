@@ -47,6 +47,14 @@ function Creature.Start(map: Folder, position: Vector3, damage: (Player, number)
 		end
 	end)
 	task.spawn(function()
+		local function bumpAttack()
+			enemy:SetAttribute("EnemyAttackSeq", (tonumber(enemy:GetAttribute("EnemyAttackSeq")) or 0) + 1)
+		end
+		local function clearWindup()
+			if enemy:GetAttribute("EnemyWindup") == true then
+				enemy:SetAttribute("EnemyWindup", false)
+			end
+		end
 		local target: Player? = nil
 		local windupTarget: Player? = nil
 		local windupUntil, attackAt, nextPath = 0, 0, 0
@@ -57,6 +65,7 @@ function Creature.Start(map: Folder, position: Vector3, damage: (Player, number)
 			if status.Value == "Won" or status.Value == "Lost" then break end
 			if status.Value ~= "Running" then
 				heard, target, windupUntil, windupTarget = nil, nil, 0, nil
+				clearWindup()
 				enemy:SetAttribute("EnemyState", "Hidden")
 				last = os.clock()
 				task.wait(.1)
@@ -91,6 +100,7 @@ function Creature.Start(map: Folder, position: Vector3, damage: (Player, number)
 			if target and (not target.Parent or target:GetAttribute("FNABKDowned") == true or target:GetAttribute("FNABKEliminated") == true
 				or not target.Character or target.Character:GetAttribute("FNABKDowned") == true or target.Character:GetAttribute("FNABKEliminated") == true) then
 				target, windupTarget, windupUntil = nil, nil, 0
+				clearWindup()
 			end
 			if heard and now - heardAt < 6 then
 				enemy:SetAttribute("EnemyState", "Investigate")
@@ -103,11 +113,17 @@ function Creature.Start(map: Folder, position: Vector3, damage: (Player, number)
 					if windupUntil == 0 or windupTarget ~= target then
 						windupTarget = target
 						windupUntil = now + 1
+						enemy:SetAttribute("EnemyWindup", true)
 						notice:FireClient(target, "CREATURE PREPARING TO STRIKE", "CreatureAlert")
 					elseif now >= windupUntil then
+						enemy:SetAttribute("EnemyWindup", false)
+						bumpAttack()
 						damage(target, 15); attackAt, windupUntil, windupTarget = now + 2, 0, nil
 					end
-				else windupUntil, windupTarget = 0, nil end
+				else
+					windupUntil, windupTarget = 0, nil
+					clearWindup()
+				end
 				local offset = Vector3.new(heard.X - root.Position.X, 0, heard.Z - root.Position.Z)
 				if offset.Magnitude > 3 and distance >= 4 then
 					local step = offset.Unit * math.min(16 * elapsed, offset.Magnitude)
@@ -137,6 +153,7 @@ function Creature.Start(map: Folder, position: Vector3, damage: (Player, number)
 				end
 			else
 				heard, target, windupUntil, windupTarget = nil, nil, 0, nil
+				clearWindup()
 				enemy:SetAttribute("EnemyState", "Hidden")
 			end
 			task.wait(.1)
