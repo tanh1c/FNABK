@@ -250,3 +250,14 @@
 - Development effort / risks: Visual legibility across resolutions, camera trauma feel, `CustomPrompts` click/tap ergonomics, and `WorldVFX` frame cost on target Intel Iris Xe hardware require live Roblox Studio Play verification.
 - Validation evidence: Local `rojo build` (`default.project.json`, `campus-tools.project.json`), `lune run tools/run_pure_tests.luau` (18/18 passed), `selene src tools` (0 errors, 0 warnings, 0 parse errors), `luau-lsp analyze --platform=standard src/shared/AudioCatalog.luau src/shared/GameConfig.luau`, and external URL check on `src/` (0 matches) succeeded; live Roblox Studio Play/Team-Test verification remains pending.
 - Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
+
+
+## CR-023 — Sprint 6: AnimationConstraint Crouch/Baton Fix & UBG-Style 3D Combat VFX
+
+- Date: 2026-12-01
+- Context: Live Studio runtime inspection showed that R15 Avatar Joint Upgrade rigs use `AnimationConstraint` joints rather than `Motor6D` joints, causing `CombatAnimation.client.luau` to find `nil` for `RightShoulder`, and `CrouchVisual.client.luau` lacked `Root` drop, knee/ankle flexion, and local `CameraOffset`.
+- Changes:
+  - `src/client/CrouchVisual.client.luau`: Added full `AnimationConstraint` + `Motor6D` support, smooth `PreSimulation` additive crouch blending (`Root`, `Waist`, `Neck`, `Hip`, `Knee`, `Ankle` on R15; `RootJoint`, `Hip` on R6), and local `Humanoid.CameraOffset` drop (`-1.05` studs).
+  - `src/client/CombatAnimation.client.luau`: Added `AnimationConstraint` + `Motor6D` support, procedural Baton guard stance, 3-hit martial Baton combo (`FNABKSwingCombo`/`FNABKSwingSeq`) with micro hitstop on confirmed hits/defeats, and player hit recoil flinch.
+  - `src/server/CombatService.luau`, `src/client/WorldVFX.client.luau`, `src/client/CameraJuice.client.luau`: Added `CombatVFX` broadcast, directional 3D Baton slash arcs, expanding impact shockwave rings, 6 radial burst spikes, `FNABKHitFlash` enemy highlight, and `CameraJuice` impact FOV punch + trauma shake (all respecting `FNABKReducedFlash`).
+- Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.

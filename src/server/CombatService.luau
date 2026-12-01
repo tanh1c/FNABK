@@ -312,6 +312,7 @@ function CombatService.Start(map: Folder, mimic: Model, config: CombatConfig, ap
 	local remotesFolder = getOrCreateFolder(ReplicatedStorage, REMOTE_FOLDER_NAME)
 	local attackRequest = makeRemote(remotesFolder, "AttackRequest")
 	local attackFeedback = makeRemote(remotesFolder, "AttackFeedback")
+	local combatVfx = makeRemote(remotesFolder, "CombatVFX")
 	local roundState = getOrCreateFolder(ReplicatedStorage, ROUND_STATE_FOLDER_NAME)
 	local trust = getOrCreateIntValue(roundState, "Trust", config.trustInitial)
 	local alert = getOrCreateIntValue(roundState, "Alert", 0)
@@ -451,11 +452,13 @@ function CombatService.Start(map: Folder, mimic: Model, config: CombatConfig, ap
 					descendant.Material = Enum.Material.Slate
 				end
 			end
+			combatVfx:FireAllClients(player, targetRoot.Position, true, target)
 			respond(player, "Defeated")
 			print(string.format("[FNABK][Combat] %s -> Defeated", npcType))
 			return
 		end
 
+		combatVfx:FireAllClients(player, targetRoot.Position, false, target)
 		respond(player, "Hit", string.format("%d HP", remainingHealth))
 		print(string.format("[FNABK][Combat] %s hit; HP=%d", npcType, remainingHealth))
 	end)

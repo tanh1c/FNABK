@@ -16,6 +16,8 @@ local TRAUMA_DECAY_PER_SEC = 2.6
 local MAX_SHAKE_DEGREES = 1.4
 
 local trauma = 0
+local fovPunch = 0
+local FOV_PUNCH_DECAY = 10
 local currentCharacter: Model? = nil
 local currentHumanoid: Humanoid? = nil
 local currentRoot: BasePart? = nil
@@ -78,6 +80,7 @@ localPlayer.CharacterRemoving:Connect(clearCharacter)
 
 local function bindRemotesFolder(remotes: Instance)
 	local boundFirearm = false
+	local boundCombat = false
 	local boundWave = false
 
 	local function tryBind(child: Instance)
@@ -86,6 +89,15 @@ local function bindRemotesFolder(remotes: Instance)
 			child.OnClientEvent:Connect(function(shooter: Player, _origin: Vector3, _endPositions: { Vector3 }, kind: string?)
 				if shooter == localPlayer then
 					addTrauma(if kind == "Shotgun" then 0.26 else 0.18)
+				end
+			end)
+		elseif not boundCombat and child.Name == "CombatVFX" and child:IsA("RemoteEvent") then
+			boundCombat = true
+			child.OnClientEvent:Connect(function(attacker: Player, _hitPos: Vector3, isDefeat: boolean?)
+				if attacker == localPlayer and localPlayer:GetAttribute("FNABKReducedFlash") ~= true then
+					local defeat = isDefeat == true
+					addTrauma(if defeat then 0.42 else 0.22)
+					fovPunch = math.max(fovPunch, if defeat then 6.5 else 3.5)
 				end
 			end)
 		elseif not boundWave and child.Name == "WaveNotice" and child:IsA("RemoteEvent") then
@@ -151,12 +163,18 @@ RunService.RenderStepped:Connect(function(dt: number)
 		targetFov = CROUCH_FOV
 	end
 
-	camera.FieldOfView = camera.FieldOfView + (targetFov - camera.FieldOfView) * alpha
-
 	if localPlayer:GetAttribute("FNABKReducedFlash") == true then
+		fovPunch = 0
 		trauma = 0
+		camera.FieldOfView = camera.FieldOfView + (targetFov - camera.FieldOfView) * alpha
 		return
 	end
+
+	fovPunch = fovPunch * math.exp(-clampedDt * FOV_PUNCH_DECAY)
+	if fovPunch < 0.05 then
+		fovPunch = 0
+	end
+	camera.FieldOfView = camera.FieldOfView + ((targetFov + fovPunch) - camera.FieldOfView) * alpha
 
 	if trauma > 0 then
 		local shakeAngle = math.rad(trauma * trauma * MAX_SHAKE_DEGREES)

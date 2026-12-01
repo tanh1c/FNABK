@@ -589,6 +589,119 @@ local function spawnMeleeHitBurst()
 	end
 end
 
+-- 3D directional Baton slash crescent matching the 3-hit martial combo.
+local function spawnBatonSlashArc(combo: number)
+	if isReducedFlash() then
+		return
+	end
+	local root = getLocalRoot()
+	if not root then
+		return
+	end
+
+	local tilt = if combo == 1
+		then CFrame.Angles(0, 0, math.rad(-32))
+		elseif combo == 2 then CFrame.Angles(0, 0, math.rad(148))
+		else CFrame.Angles(0, 0, math.rad(90))
+	local arcColor = if combo == 3 then Color3.fromRGB(255, 224, 125) else Color3.fromRGB(115, 238, 255)
+	local baseCF = root.CFrame * CFrame.new(0, 0.4, -2.5) * tilt
+
+	for seg = -1, 1 do
+		local arc = createVfxPart("FNABKSlashArcVFX", arcColor, 0.12)
+		arc.Size = Vector3.new(1.5, 0.08, 0.34)
+		local segAngle = CFrame.Angles(0, math.rad(seg * 26), 0)
+		local startCF = baseCF * segAngle * CFrame.new(0, 0, -0.45)
+		local endCF = baseCF * segAngle * CFrame.new(0, 0, -1.25)
+		arc.CFrame = startCF
+
+		local tween = TweenService:Create(
+			arc,
+			TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				CFrame = endCF,
+				Size = Vector3.new(2.05, 0.04, 0.44),
+				Transparency = 1,
+			}
+		)
+		tween:Play()
+		Debris:AddItem(arc, 0.2)
+	end
+end
+
+-- UBG-inspired impact shockwave ring, radial burst spikes, and enemy hit-flash highlight.
+local function spawnImpactShockwave(hitPos: Vector3, isDefeat: boolean, targetModel: Instance?)
+	local shockColor = if isDefeat then Color3.fromRGB(255, 185, 80) else Color3.fromRGB(115, 238, 255)
+	local ring = createVfxPart("FNABKImpactShockwaveVFX", shockColor, if isReducedFlash() then 0.55 else 0.16)
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Size = Vector3.new(0.14, 1.2, 1.2)
+	ring.CFrame = CFrame.new(hitPos) * CFrame.Angles(0, 0, math.rad(90))
+
+	local endDiameter = if isDefeat then 9.5 else 6.8
+	local ringTween = TweenService:Create(
+		ring,
+		TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			Size = Vector3.new(0.06, endDiameter, endDiameter),
+			Transparency = 1,
+		}
+	)
+	ringTween:Play()
+	Debris:AddItem(ring, 0.24)
+
+	if not isReducedFlash() then
+		local flashLight = Instance.new("PointLight")
+		flashLight.Color = shockColor
+		flashLight.Brightness = if isDefeat then 4 else 2.5
+		flashLight.Range = 16
+		flashLight.Shadows = false
+		flashLight.Parent = ring
+
+		for i = 1, 6 do
+			local angle = (i - 1) * math.pi / 3 + rng:NextNumber(-0.18, 0.18)
+			local dir = Vector3.new(math.cos(angle), rng:NextNumber(-0.35, 0.55), math.sin(angle)).Unit
+			local spike = createVfxPart("FNABKImpactSpikeVFX", shockColor, 0.08)
+			spike.Size = Vector3.new(0.09, 0.09, if isDefeat then 1.3 else 0.9)
+			local targetPos = hitPos + dir * (if isDefeat then 3.2 else 2.2)
+			spike.CFrame = CFrame.lookAt(hitPos, targetPos)
+
+			local spikeTween = TweenService:Create(
+				spike,
+				TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{
+					CFrame = CFrame.lookAt(targetPos, targetPos + dir),
+					Transparency = 1,
+				}
+			)
+			spikeTween:Play()
+			Debris:AddItem(spike, 0.2)
+		end
+	end
+
+	if targetModel and targetModel:IsA("Model") and targetModel.Parent then
+		local prevFlash = targetModel:FindFirstChild("FNABKHitFlash")
+		if prevFlash then
+			prevFlash:Destroy()
+		end
+		local hitFlash = Instance.new("Highlight")
+		hitFlash.Name = "FNABKHitFlash"
+		hitFlash.FillColor = if isDefeat then Color3.fromRGB(255, 215, 130) else Color3.new(1, 1, 1)
+		hitFlash.FillTransparency = if isReducedFlash() then 0.65 else 0.2
+		hitFlash.OutlineColor = shockColor
+		hitFlash.OutlineTransparency = 0
+		hitFlash.DepthMode = Enum.HighlightDepthMode.Occluded
+		hitFlash.Adornee = targetModel
+		hitFlash.Parent = targetModel
+		Debris:AddItem(hitFlash, 0.09)
+	end
+end
+
+localPlayer:GetAttributeChangedSignal("FNABKSwingSeq"):Connect(function()
+	local raw = localPlayer:GetAttribute("FNABKSwingCombo")
+	local combo = if typeof(raw) == "number" then raw else 1
+	activateBatonTrail()
+	spawnBatonSlashArc(combo)
+end)
+
 UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 	if gameProcessed then
 		return
@@ -600,6 +713,13 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 			activateBatonTrail()
 		end
 	end
+end)
+
+bindRemote("CombatVFX", function(_attacker: unknown, hitPos: unknown, isDefeat: unknown, targetModel: unknown)
+	if typeof(hitPos) ~= "Vector3" then
+		return
+	end
+	spawnImpactShockwave(hitPos, isDefeat == true, if typeof(targetModel) == "Instance" then targetModel else nil)
 end)
 
 bindRemote("AttackFeedback", function(code: unknown)
