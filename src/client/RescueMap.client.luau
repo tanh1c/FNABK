@@ -1,5 +1,6 @@
 --!strict
 -- Objective map; positions are supplied by the server.
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -8,11 +9,10 @@ local Workspace = game:GetService("Workspace")
 
 local shared = ReplicatedStorage:WaitForChild("FNABKShared")
 local MapBounds = require(shared:WaitForChild("MapBounds"))
+local MapFootprintCodec = require(shared:WaitForChild("MapFootprintCodec"))
 local UITheme = require(shared:WaitForChild("UITheme"))
 local roundState = ReplicatedStorage:WaitForChild("FNABKRoundState")
 local objectives = roundState:WaitForChild("RescueObjectives")
-local campus = Workspace:WaitForChild("FNABK_Campus_PixelBuildings_PhaseC_v6")
-local buildings = campus:WaitForChild("Buildings")
 
 local gui = UITheme.createScreenGui("FNABKRescueMap", 20)
 
@@ -74,43 +74,103 @@ type BuildingRecord = {
 	size: Vector3,
 }
 
+local function decodeFootprints(rawJson: string): MapFootprintCodec.Payload?
+	if rawJson == "" then
+		return nil
+	end
+	local ok, decoded = pcall(function()
+		return HttpService:JSONDecode(rawJson)
+	end)
+	if not ok then
+		return nil
+	end
+	return MapFootprintCodec.normalizePayload(decoded)
+end
+
+local function waitForServerPayload(): MapFootprintCodec.Payload?
+	local footprintsValue = roundState:WaitForChild("CampusFootprints", 4)
+	if not footprintsValue or not footprintsValue:IsA("StringValue") then
+		return nil
+	end
+	local decoded = decodeFootprints(footprintsValue.Value)
+	if decoded then
+		return decoded
+	end
+	local deadline = os.clock() + 2
+	while footprintsValue.Value == "" and os.clock() < deadline do
+		task.wait(0.1)
+	end
+	return decodeFootprints(footprintsValue.Value)
+end
+
 local records: { BuildingRecord } = {}
+local fieldBounds: { pos: Vector3, size: Vector3 }? = nil
+local spawnPos: Vector3? = nil
 local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
-for _, building in ipairs(buildings:GetChildren()) do
-	if building:IsA("Model") then
-		local cf, size = building:GetBoundingBox()
-		local left, right, front, back = MapBounds.project(cf, size)
+
+local serverPayload = waitForServerPayload()
+if serverPayload then
+	for _, box in ipairs(serverPayload.buildings) do
 		table.insert(records, {
-			name = building.Name,
+			name = box.name,
+			pos = Vector3.new(box.cx, 0, box.cz),
+			size = Vector3.new(box.sx, 0, box.sz),
+		})
+	end
+	if serverPayload.field then
+		fieldBounds = {
+			pos = Vector3.new(serverPayload.field.cx, 0, serverPayload.field.cz),
+			size = Vector3.new(serverPayload.field.sx, 0, serverPayload.field.sz),
+		}
+	end
+	if serverPayload.spawn then
+		spawnPos = Vector3.new(serverPayload.spawn.x, 0, serverPayload.spawn.z)
+	end
+	minX, maxX, minZ, maxZ = MapFootprintCodec.computeExtent(serverPayload, 30)
+else
+	local campus = Workspace:FindFirstChild("FNABK_Campus_PixelBuildings_PhaseC_v6")
+	local buildings = if campus then campus:FindFirstChild("Buildings") else nil
+	if buildings then
+		for _, building in ipairs(buildings:GetChildren()) do
+			if building:IsA("Model") then
+				local cf, size = building:GetBoundingBox()
+				local left, right, front, back = MapBounds.project(cf, size)
+				table.insert(records, {
+					name = building.Name,
+					pos = Vector3.new((left + right) / 2, 0, (front + back) / 2),
+					size = Vector3.new(right - left, 0, back - front),
+				})
+				minX, maxX = math.min(minX, left), math.max(maxX, right)
+				minZ, maxZ = math.min(minZ, front), math.max(maxZ, back)
+			end
+		end
+	end
+	local graybox = Workspace:FindFirstChild("FNABKGraybox")
+	local playerSpawn = graybox and graybox:FindFirstChild("PlayerSpawn")
+	if playerSpawn and playerSpawn:IsA("BasePart") then
+		spawnPos = playerSpawn.Position
+		minX, maxX = math.min(minX, playerSpawn.Position.X), math.max(maxX, playerSpawn.Position.X)
+		minZ, maxZ = math.min(minZ, playerSpawn.Position.Z), math.max(maxZ, playerSpawn.Position.Z)
+	end
+	local fieldModel = if campus then campus:FindFirstChild("FootballField", true) else nil
+	if fieldModel and fieldModel:IsA("Model") then
+		local cf, size = fieldModel:GetBoundingBox()
+		local left, right, front, back = MapBounds.project(cf, size)
+		fieldBounds = {
 			pos = Vector3.new((left + right) / 2, 0, (front + back) / 2),
 			size = Vector3.new(right - left, 0, back - front),
-		})
+		}
 		minX, maxX = math.min(minX, left), math.max(maxX, right)
 		minZ, maxZ = math.min(minZ, front), math.max(maxZ, back)
 	end
+	if minX == math.huge then
+		minX, maxX, minZ, maxZ = -100, 100, -100, 100
+	end
+	minX -= 30
+	maxX += 30
+	minZ -= 30
+	maxZ += 30
 end
-local graybox = Workspace:FindFirstChild("FNABKGraybox")
-local playerSpawn = graybox and graybox:FindFirstChild("PlayerSpawn")
-if playerSpawn and playerSpawn:IsA("BasePart") then
-	minX, maxX = math.min(minX, playerSpawn.Position.X), math.max(maxX, playerSpawn.Position.X)
-	minZ, maxZ = math.min(minZ, playerSpawn.Position.Z), math.max(maxZ, playerSpawn.Position.Z)
-end
-local fieldModel = campus:FindFirstChild("FootballField", true)
-local fieldBounds: { pos: Vector3, size: Vector3 }? = nil
-if fieldModel and fieldModel:IsA("Model") then
-	local cf, size = fieldModel:GetBoundingBox()
-	local left, right, front, back = MapBounds.project(cf, size)
-	fieldBounds = {
-		pos = Vector3.new((left + right) / 2, 0, (front + back) / 2),
-		size = Vector3.new(right - left, 0, back - front),
-	}
-	minX, maxX = math.min(minX, left), math.max(maxX, right)
-	minZ, maxZ = math.min(minZ, front), math.max(maxZ, back)
-end
-minX -= 30
-maxX += 30
-minZ -= 30
-maxZ += 30
 local width, depth = math.max(1, maxX - minX), math.max(1, maxZ - minZ)
 
 local aspect = Instance.new("UIAspectRatioConstraint")
@@ -174,11 +234,11 @@ if fieldBounds then
 	helipad.Parent = map
 end
 
-if playerSpawn and playerSpawn:IsA("BasePart") then
+if spawnPos then
 	local gateBadge = Instance.new("TextLabel")
 	gateBadge.Name = "Gate1Landmark"
 	gateBadge.AnchorPoint = Vector2.new(0.5, 0.5)
-	gateBadge.Position = position(playerSpawn.Position) + UDim2.fromOffset(0, 18)
+	gateBadge.Position = position(spawnPos) + UDim2.fromOffset(0, 18)
 	gateBadge.Size = UDim2.fromOffset(64, 20)
 	gateBadge.ZIndex = 3
 	gateBadge.Text = "GATE 1"

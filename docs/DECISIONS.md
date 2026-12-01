@@ -303,3 +303,14 @@
   - `tools/Verify-ReleaseReadiness.ps1` & `.github/workflows/validate.yml`: Added automated release-readiness pre-flight gate (Rojo builds/sourcemap, `luau-lsp`, `lune` pure tests, `selene`, and git hygiene) and updated CI validation.
   - `docs/RELEASE_CHECKLIST.md`, `docs/ACCEPTANCE.md`, & `docs/ARCHITECTURE.md`: Added the 5-phase release runbook referencing exact `tests/*.check.luau` harnesses, appended the `Automated & Partial Smoke Verification Log` (preserving all `NOT TESTED` statuses), and documented Sprint 10 architecture additions.
 - Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
+
+## CR-028 — Sprint 11: Streaming-Safe Campus Footprints, Edit-Mode Place Asset Sanitizer & Live QA Suite
+
+- Date: 2026-12-01
+- Context: Enabling `Workspace.StreamingEnabled = true` (`StreamingMinRadius = 96`, `StreamingTargetRadius = 256`) caused client-side `RescueMap` footprint scans of `Workspace` to miss streamed-out buildings, while broken legacy Sound/Asset IDs needed permanent Edit-mode cleanup in `Final_Version_HCMUT_MAP_Release.rbxl` alongside a Playtest QA check and standalone Roblox Player Client `SURV-12` profiling guidance.
+- Changes:
+  - `src/shared/MapFootprintCodec.luau`, `tests/MapFootprintCodec.check.luau`, `src/server/MapFootprintPublisher.server.luau`, & `src/client/RescueMap.client.luau`: Added pure-Luau footprint serialization (`22/22` Lune pure checks) and server-to-client footprint replication so `RescueMap` operates reliably under `Workspace.StreamingEnabled = true`.
+  - `tools/studio-maintenance/SanitizePlaceAssets.luau`, `tools/Verify-ReleaseReadiness.ps1`, & `.github/workflows/validate.yml`: Added Edit-mode-only dry-run/apply place asset sanitizer (`APPLY = false` default, `ChangeHistoryService` waypoints) for `Workspace` and `ServerStorage`, and added `MapFootprintCodec.luau` to `luau-lsp` pre-flight and CI checks.
+  - `tools/studio-qa/VerifyLivePlace.luau`: Added Playtest live-place QA verification script reporting `passed / warned / failed` counts.
+  - `docs/RELEASE_CHECKLIST.md`, `docs/ARCHITECTURE.md`, & `docs/DECISIONS.md`: Updated Phase 1 (`22/22` checks), Phase 2 (`SanitizePlaceAssets`, `StreamingEnabled`, `VerifyLivePlace`), Phase 3 (15-minute 2–4 player Team Test script), Phase 4 (standalone Roblox Player Client `SURV-12` profiling note), and Sprint 11 architecture records.
+- Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.

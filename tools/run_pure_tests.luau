@@ -39,6 +39,7 @@ local CHECKS = {
 	"Inventory",
 	"InventorySnapshot",
 	"MapBounds",
+	"MapFootprintCodec",
 	"Needs",
 	"RescueHint",
 	"ReviveSettings",

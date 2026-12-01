@@ -54,7 +54,7 @@ jobs:
           set -euo pipefail
           rojo sourcemap default.project.json -o /tmp/sourcemap.json
           luau-lsp --version
-          luau-lsp analyze --platform=standard src/shared/AudioCatalog.luau src/shared/GameConfig.luau src/shared/AnimationCurves.luau src/shared/AssetSanitizerRules.luau
+          luau-lsp analyze --platform=standard src/shared/AudioCatalog.luau src/shared/GameConfig.luau src/shared/AnimationCurves.luau src/shared/AssetSanitizerRules.luau src/shared/MapFootprintCodec.luau
       - name: Pure-logic checks (Lune, headless)
         run: lune run tools/run_pure_tests.luau
       - name: No external URLs in shipped source

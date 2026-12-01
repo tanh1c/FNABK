@@ -152,7 +152,8 @@ try {
             src/shared/AudioCatalog.luau `
             src/shared/GameConfig.luau `
             src/shared/AnimationCurves.luau `
-            src/shared/AssetSanitizerRules.luau
+            src/shared/AssetSanitizerRules.luau `
+            src/shared/MapFootprintCodec.luau
         if ($LASTEXITCODE -ne 0) { throw "luau-lsp analyze failed with exit code $LASTEXITCODE" }
     }
 

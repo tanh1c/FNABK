@@ -72,6 +72,24 @@ Executed in Roblox Studio Solo Playtest on `Final_Version_HCMUT_MAP.rbxl` (in-me
     - All `30/30` `FNABKClient` `LocalScript`s disabled in memory: `14.4 FPS` (`69.5 ms/frame`).
     - **Conclusion:** Removing `285,680` archive instances and `2607` foliage shadows cut the `.rbxl` from `5.65 MB` to `2.55 MB` and eliminated frame spikes (`352.8 ms -> 116.5 ms`), while the remaining `~67–83 ms/frame` floor (`~12–15 FPS`) is caused by the shared Studio Playtest host/viewport overhead on the development machine—NOT by `FNABKClient` scripts or map rendering. True `SURV-12` FPS verification must be measured in the standalone **Roblox Player Client** on target **Intel Iris Xe** hardware.
 
+### 2c. Live Studio Release-Copy QA Sweep (`Final_Version_HCMUT_MAP_Release.rbxl`, 2026-12-01)
+Executed on the baked Release copy (`Final_Version_HCMUT_MAP_Release.rbxl`) with `Workspace.StreamingEnabled = true` (`StreamingMinRadius = 96`, `StreamingTargetRadius = 256`) and `SanitizePlaceAssets.luau` (`APPLY = true`):
+
+- **Edit-mode Asset Sanitization (`tools/studio-maintenance/SanitizePlaceAssets.luau`):**
+  - `APPLY = true`: cleared `26` broken Sounds and `107` broken AssetIds (`failedWrites = 0`), then saved to `Final_Version_HCMUT_MAP_Release.rbxl`.
+  - Subsequent Playtest startup: `[FNABK][Sanitizer] Startup scan complete: cleared 0 broken Sounds, 0 broken AssetIds across 3 roots.` — **0** `Failed to load sound` errors and **0** FNABK script errors.
+- **Streaming-Safe `RescueMap` (`MapFootprintPublisher` -> `RescueMap`):**
+  - Server startup log: `[FNABK][MapFootprints] Published 23 building footprints (field=true, spawn=true).`
+  - Visual `screen_capture` of `[M]` map verified all 23 campus buildings, `HELIPAD`, `GATE 1`, `YOU`, and all 3 `RescueObjectives` markers render accurately under `StreamingEnabled = true`.
+- **Read-Only Live Place QA (`tools/studio-qa/VerifyLivePlace.luau`):**
+  - `[FNABK][QA] Summary: 11 passed / 1 warned / 0 failed` (11 PASS covering 23 buildings, 23 base claim prompts, `RescueObjectives`, `CampusFootprints` JSON, 0 blocked legacy assets, `GameConfig` guards, `StreamingEnabled=true`, active survival loop & NPCs; 1 WARN on `Players.MaxPlayers = 12` needing Game Settings update to `4`).
+- **Additional Live Studio Server `.check.luau` Harnesses Executed:**
+  - `tests/EnemyHealth.check.luau`: **PASS** (`Enemy health check passed`)
+  - `tests/BasePower.check.luau`: **PASS** (`Base power transaction passed`)
+  - `tests/DailySupply.check.luau`: **PASS** (`Daily supply checks passed`)
+  - `tests/MimicDisguise.check.luau`: **PASS** (`Mimic disguise checks passed`)
+  - `tests/HelicopterProtection.check.luau`: **PASS** (`Helicopter protection check passed`)
+
 ### 3. `SURV-12` Target Hardware FPS Profiling Instructions (`PerfOverlay`)
 1. Run `Final_Version_HCMUT_MAP_Release.rbxl` in Roblox Studio on target **Intel Iris Xe** hardware (see [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) Phase 4).
 2. Press **`F3`** to toggle the live `PerfOverlay` (`src/client/PerfOverlay.client.luau`), and press **`Shift+F3`** to trigger a **15-second benchmark** in each required scenario:

@@ -106,6 +106,12 @@ Sprint 10 additions (CR-027):
 - **Client (`src/client`):** `PerfOverlay.client.luau` (`F3` live performance overlay and `Shift+F3` 15-second benchmark emitting `[FNABK][Perf][SURV-12]` telemetry for Intel Iris Xe `SURV-12` profiling).
 - **Tooling & Runbook (`tools/`, `docs/`):** `tools/Verify-ReleaseReadiness.ps1` (automated pre-flight gate running Rojo builds/sourcemap, `luau-lsp`, 21/21 `lune run tools/run_pure_tests.luau`, `selene`, and git hygiene checks) and `docs/RELEASE_CHECKLIST.md` (5-phase Studio baking, Team Test, `SURV-12` profiling, and pre-publish runbook).
 
+Sprint 11 additions (CR-028):
+- **Shared (`src/shared`):** `MapFootprintCodec.luau` (pure-Luau serialization/deserialization of campus building and football field footprints, covered by `tests/MapFootprintCodec.check.luau` for `22/22` Lune pure checks).
+- **Server (`src/server`):** `MapFootprintPublisher.server.luau` (computes and replicates campus building/field footprints to `ReplicatedStorage` so clients do not require all `Workspace` buildings to remain streamed in).
+- **Client (`src/client`):** `RescueMap.client.luau` updated to consume `MapFootprintPublisher` replicated footprints (with local fallback) for `Workspace.StreamingEnabled = true` compatibility.
+- **Tooling (`tools/`):** `tools/studio-maintenance/SanitizePlaceAssets.luau` (Edit-mode-only dry-run/apply asset sanitizer clearing broken legacy Sound/Asset IDs and empty `http`/`https` URLs across `Workspace` and `ServerStorage` with `ChangeHistoryService` waypoints) and `tools/studio-qa/VerifyLivePlace.luau` (Playtest live-place QA verification script).
+
 ## Trust boundary
 
 `SurvivorHealth` is a server-only shared hit path for baton and prototype pistol targets (SURV-13). It tracks prototype survivor health as model attributes and schedules one recovery on incapacitation; clients cannot choose damage. The current pose assumes anchored graybox students. The 60-second timer is not yet persisted or tied to session pause, and self-defense and survivor interactions remain unimplemented.
