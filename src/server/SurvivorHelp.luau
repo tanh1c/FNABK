@@ -1,5 +1,6 @@
 --!strict
 -- SURV-13: one shared help reward per survivor per in-game day.
+local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RescueHint = require(script.Parent:WaitForChild("RescueHint"))
@@ -115,12 +116,18 @@ function Help.Start(map: Folder)
 	local day = round:WaitForChild("SurvivalDay") :: IntValue
 	local status = round:WaitForChild("RoundStatus") :: StringValue
 	local trust = round:WaitForChild("Trust") :: IntValue
+	local allHolds: { { [Player]: number } } = {}
+	Players.PlayerRemoving:Connect(function(player)
+		for _, holds in ipairs(allHolds) do
+			holds[player] = nil
+		end
+	end)
 	for _, student in ipairs(map:GetDescendants()) do
 		if not student:IsA("Model") or student:GetAttribute("NPCType") ~= "Student" or not student.PrimaryPart then continue end
 		local anchor = student.PrimaryPart
 		local info = Instance.new("ProximityPrompt")
 		info.Name, info.ActionText, info.ObjectText = "SurvivorInfo", "Ask about rescue", "Survivor"
-		info.KeyboardKeyCode, info.MaxActivationDistance, info.RequiresLineOfSight = Enum.KeyCode.H, 6, false
+		info.KeyboardKeyCode, info.MaxActivationDistance, info.RequiresLineOfSight = Enum.KeyCode.K, 6, false
 		info.Parent = anchor
 		info.Triggered:Connect(function(player)
 			local character = player.Character
@@ -155,6 +162,7 @@ function Help.Start(map: Folder)
 		prompt.HoldDuration, prompt.MaxActivationDistance, prompt.RequiresLineOfSight = 3.25, 6, false
 		prompt.Parent = debris
 		local holds: { [Player]: number } = {}
+		table.insert(allHolds, holds)
 		local function valid(player: Player): boolean
 			local character = player.Character
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")

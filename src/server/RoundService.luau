@@ -180,15 +180,11 @@ function RoundService.Start(map: Folder, config: RoundConfig, waveEvents: Bindab
 	local exitZone = exitZoneInstance :: BasePart
 
 	local roundState = getOrCreateFolder(ReplicatedStorage, "FNABKRoundState")
-	local dataKeys = roundState:WaitForChild("DataKeys")
-	assert(dataKeys:IsA("Folder"), "DataKeys must be a Folder")
-	local keyOneInstance = dataKeys:WaitForChild("Key1")
-	local keyTwoInstance = dataKeys:WaitForChild("Key2")
-	local keyThreeInstance = dataKeys:WaitForChild("Key3")
-	assert(keyOneInstance:IsA("BoolValue"), "Key1 must be a BoolValue")
-	assert(keyTwoInstance:IsA("BoolValue"), "Key2 must be a BoolValue")
-	assert(keyThreeInstance:IsA("BoolValue"), "Key3 must be a BoolValue")
-	local keys = { keyOneInstance :: BoolValue, keyTwoInstance :: BoolValue, keyThreeInstance :: BoolValue }
+	local dataKeys = getOrCreateFolder(roundState, "DataKeys")
+	local keyOne = getOrCreateBoolValue(dataKeys, "Key1", false)
+	local keyTwo = getOrCreateBoolValue(dataKeys, "Key2", false)
+	local keyThree = getOrCreateBoolValue(dataKeys, "Key3", false)
+	local keys = { keyOne, keyTwo, keyThree }
 	local roundStatus = getOrCreateStringValue(roundState, "RoundStatus", "Waiting")
 	local timeRemaining = getOrCreateIntValue(roundState, "RoundTimeRemaining", config.roundDurationSeconds)
 	local survivalDay = getOrCreateIntValue(roundState, "SurvivalDay", 1)
@@ -461,7 +457,7 @@ function RoundService.Start(map: Folder, config: RoundConfig, waveEvents: Bindab
 		end
 	end)
 
-	print("[FNABK][Round] Survival clock active; rescue objectives and waves are not connected")
+	print("[FNABK][Round] Survival clock active (5-day loop connected)")
 	return function(): boolean
 		return roundStatus.Value == "Running" and SurvivalClock.signal(clock)
 	end, function(rescued: boolean)

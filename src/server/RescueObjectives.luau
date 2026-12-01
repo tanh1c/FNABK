@@ -1,5 +1,6 @@
 --!strict
 -- Temporary shared rescue stations (SURV-01/11); assignments are server-owned.
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 local RescueObjectives = {}
@@ -71,6 +72,12 @@ function RescueObjectives.Start(campus: Model, signal: () -> boolean, saved: any
 	local points = Instance.new("Folder")
 	points.Name, points.Parent = "FNABKRescueStations", Workspace
 	local flags: { BoolValue } = {}
+	local allStarted: { { [Player]: number } } = {}
+	Players.PlayerRemoving:Connect(function(player)
+		for _, started in ipairs(allStarted) do
+			started[player] = nil
+		end
+	end)
 	local lastPoint: BasePart? = nil
 	local function createStation(kind: string, floor: BasePart): BasePart
 		local point = Instance.new("Part")
@@ -98,6 +105,7 @@ function RescueObjectives.Start(campus: Model, signal: () -> boolean, saved: any
 		p.HoldDuration = if hold then hold + .25 else 0
 		p.Parent = point
 		local started: { [Player]: number } = {}
+		table.insert(allStarted, started)
 		local function eligible(player: Player): boolean
 			if not p.Enabled or not player.Parent or status.Value ~= "Running" or player:GetAttribute("FNABKDowned") == true or player:GetAttribute("FNABKEliminated") == true then return false end
 			local character = player.Character

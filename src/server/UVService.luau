@@ -13,6 +13,7 @@ type UVConfig = {
 local REMOTE_FOLDER_NAME = "FNABKRemotes"
 local UV_DEVICE_NAME = "UV Device"
 local REMOTE_MIN_INTERVAL_SECONDS = 0.08
+local FACING_DOT_MIN = 0.25
 
 local UVService = {}
 local started = false
@@ -95,6 +96,20 @@ local function getAliveCharacter(player: Player): (Model?, BasePart?)
 	return character, root
 end
 
+local function isFacing(playerRoot: BasePart, targetRoot: BasePart): boolean
+	local look = playerRoot.CFrame.LookVector
+	local flatLook = Vector3.new(look.X, 0, look.Z)
+	local offset = targetRoot.Position - playerRoot.Position
+	local flatOffset = Vector3.new(offset.X, 0, offset.Z)
+	if flatLook.Magnitude < 0.01 then
+		return false
+	end
+	if flatOffset.Magnitude < 0.01 then
+		return true -- directly above/below; range and LOS still apply
+	end
+	return flatLook.Unit:Dot(flatOffset.Unit) >= FACING_DOT_MIN
+end
+
 local function hasLineOfSight(character: Model, playerRoot: BasePart, mimic: Model): boolean
 	local mimicRoot = mimic.PrimaryPart
 	if not mimicRoot then
@@ -105,8 +120,12 @@ local function hasLineOfSight(character: Model, playerRoot: BasePart, mimic: Mod
 	local targetPosition = mimicRoot.Position + Vector3.new(0, 0.5, 0)
 	local raycastParams = RaycastParams.new()
 	raycastParams.FilterType = Enum.RaycastFilterType.Exclude
-	raycastParams.FilterDescendantsInstances = { character }
+	local excluded: { Instance } = { character }
+	local claimPoints = Workspace:FindFirstChild("FNABKBaseClaimPoints")
+	if claimPoints then table.insert(excluded, claimPoints) end
+	raycastParams.FilterDescendantsInstances = excluded
 	raycastParams.IgnoreWater = true
+	-- Do not set RespectCanCollide: enemy parts have CanCollide=false.
 
 	local result = Workspace:Raycast(origin, targetPosition - origin, raycastParams)
 	return result ~= nil and result.Instance:IsDescendantOf(mimic)
@@ -155,6 +174,9 @@ function UVService.Start(map: Folder, mimic: Model, config: UVConfig)
 	end
 
 	uvRequest.OnServerEvent:Connect(function(player: Player, targetIntent: unknown)
+		local roundState = ReplicatedStorage:FindFirstChild("FNABKRoundState")
+		local status = roundState and roundState:FindFirstChild("RoundStatus")
+		if not status or not status:IsA("StringValue") or status.Value ~= "Running" then return end
 		local now = os.clock()
 		local previousRemoteAt = lastRemoteAt[player] or -math.huge
 		if now - previousRemoteAt < REMOTE_MIN_INTERVAL_SECONDS then
@@ -193,7 +215,6 @@ function UVService.Start(map: Folder, mimic: Model, config: UVConfig)
 			respond(player, "UVCooldown", string.format("%.1fs", nextAllowedAt - now))
 			return
 		end
-		nextUVAt[player] = now + config.uvCooldownSeconds
 
 		if not targetModel then
 			respond(player, "UVMiss")
@@ -215,6 +236,10 @@ function UVService.Start(map: Folder, mimic: Model, config: UVConfig)
 			respond(player, "UVOutOfRange")
 			return
 		end
+		if not isFacing(playerRoot, targetRoot) then
+			respond(player, "UVMiss", "Not facing target")
+			return
+		end
 		if not hasLineOfSight(character, playerRoot, target) then
 			respond(player, "UVBlocked")
 			return
@@ -225,6 +250,9 @@ function UVService.Start(map: Folder, mimic: Model, config: UVConfig)
 			respond(player, "UVAlreadyStunned", string.format("%.1fs left", stunnedUntil - now))
 			return
 		end
+
+		-- Target, range, facing and LOS all passed: only now consume the cooldown.
+		nextUVAt[player] = now + config.uvCooldownSeconds
 
 		local thisStunEndsAt = now + config.uvStunSeconds
 		target:SetAttribute("MimicLastKnownPosition", playerRoot.Position)

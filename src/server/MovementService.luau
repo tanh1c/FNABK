@@ -62,9 +62,13 @@ function MovementService.Start(config: Config)
 		if player.Character then watchCharacter(player, player.Character) end
 	end
 	Players.PlayerAdded:Connect(register)
-	Players.PlayerRemoving:Connect(function(player) states[player] = nil end)
+	local lastRemoteAt: { [Player]: number } = {}
+	Players.PlayerRemoving:Connect(function(player) states[player] = nil; lastRemoteAt[player] = nil end)
 	for _, player in ipairs(Players:GetPlayers()) do register(player) end
 	remote.OnServerEvent:Connect(function(player: Player, action: any, enabled: any)
+		local clock = os.clock()
+		if clock - (lastRemoteAt[player] or -math.huge) < 0.05 then return end
+		lastRemoteAt[player] = clock
 		local state = states[player]
 		if not state or typeof(action) ~= "string" or typeof(enabled) ~= "boolean" then return end
 		local character = player.Character

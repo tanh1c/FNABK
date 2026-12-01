@@ -44,14 +44,15 @@ function BaseService.Start(campus: Model, saved: any?)
 	-- PrivateServerOwnerId comes from Roblox, not join data supplied by a client.
 	local privateOwner = HostIdentity.resolve(host.Value, false, 0, game.PrivateServerOwnerId)
 	if privateOwner then host.Value = privateOwner end
-	local function assignStudioHost(player: Player)
-		if not RunService:IsStudio() or host.Value ~= 0 then return end
-		-- ponytail: Studio chooses the first test player; a production lobby must provision the host.
-		local resolved = HostIdentity.resolve(0, true, player.UserId)
+	local function assignHost(player: Player)
+		if host.Value ~= 0 then return end
+		-- Studio keeps its first test player (negative ids allowed); public servers fall back to the first admitted player.
+		local resolved = if RunService:IsStudio() then HostIdentity.resolve(0, true, player.UserId) else nil
+		resolved = resolved or HostIdentity.resolvePublicFallback(host.Value, player.UserId, game.PrivateServerOwnerId)
 		if resolved then host.Value = resolved end
 	end
-	Players.PlayerAdded:Connect(assignStudioHost)
-	for _, player in ipairs(Players:GetPlayers()) do assignStudioHost(player) end
+	Players.PlayerAdded:Connect(assignHost)
+	for _, player in ipairs(Players:GetPlayers()) do assignHost(player) end
 	local remotes = ReplicatedStorage:WaitForChild("FNABKRemotes")
 	local notice = Instance.new("RemoteEvent")
 	notice.Name, notice.Parent = "BaseNotice", remotes
@@ -72,13 +73,31 @@ function BaseService.Start(campus: Model, saved: any?)
 			notice:FireAllClients("Canceled")
 		end
 	end
+	local lastConfirm: { [Player]: number } = {}
 	Players.PlayerRemoving:Connect(function(player)
+		lastConfirm[player] = nil
 		if proposal.pending and proposal.pending.host == player.UserId then cancelProposal() end
+		if host.Value == player.UserId then
+			cancelProposal()
+			local remaining = {}
+			for _, other in ipairs(Players:GetPlayers()) do
+				if other ~= player then table.insert(remaining, other.UserId) end
+			end
+			host.Value = HostIdentity.selectNextHost(player.UserId, remaining)
+		end
 	end)
 	host.Changed:Connect(cancelProposal)
 	status.Changed:Connect(function() if status.Value ~= "Running" then cancelProposal() end end)
-	confirm.OnServerEvent:Connect(function(player: Player, id: unknown)
-		if typeof(id) ~= "number" or id % 1 ~= 0 or status.Value ~= "Running" or host.Value ~= player.UserId or not canAct(player) then return end
+	confirm.OnServerEvent:Connect(function(player: Player, id: unknown, action: unknown)
+		local now = os.clock()
+		if now - (lastConfirm[player] or -math.huge) < 0.2 then return end
+		lastConfirm[player] = now
+		if typeof(id) ~= "number" or id % 1 ~= 0 or host.Value ~= player.UserId then return end
+		if action == "Decline" then
+			if Proposal.decline(proposal, id, player.UserId) then notice:FireAllClients("Canceled") end
+			return
+		end
+		if status.Value ~= "Running" or not canAct(player) then return end
 		local building = Proposal.confirm(proposal, id, player.UserId, os.clock())
 		if building then active.Value = building; notice:FireAllClients("Confirmed", building) end
 	end)
@@ -129,6 +148,12 @@ function BaseService.Start(campus: Model, saved: any?)
 			local id = Proposal.begin(proposal, building.Name, hostPlayer.UserId, os.clock())
 			if not id then notice:FireClient(player, "Pending"); return end
 			notice:FireAllClients("Proposed", building.Name, id, hostPlayer.UserId)
+			task.delay(40, function()
+				-- tolerance: task.delay may resume a hair before os.clock reaches expiresAt
+				if proposal.pending and proposal.pending.id == id and Proposal.expire(proposal, os.clock() + 0.5) then
+					notice:FireAllClients("Canceled")
+				end
+			end)
 			task.delay(10, function()
 				if proposal.pending and proposal.pending.id == id then
 					notice:FireAllClients("Ready", building.Name, id, hostPlayer.UserId)

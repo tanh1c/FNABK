@@ -183,9 +183,22 @@ function PlayerLifeService.Start(config: PlayerLifeConfig, onRespawn: (Player, V
 	local feedback = getOrCreateRemote(remotes, REVIVE_FEEDBACK_NAME)
 	local downedPlayers: { [Player]: DownedRecord } = {}
 	local registeredPlayers: { [Player]: boolean } = {}
-	local lostDownedState = false
 	local restoredHealth: { [Player]: number } = {}
+	local pendingRespawn: { [Player]: boolean } = {}
 	local lastHealth: { [Player]: number } = {}
+	local lastPosition: { [Player]: Vector3 } = {}
+
+	local function hasStandingTeammate(excludePlayer: Player): boolean
+		for _, other in ipairs(Players:GetPlayers()) do
+			if other ~= excludePlayer then
+				local _, _, otherRoot = getActiveCharacter(other)
+				if otherRoot then
+					return true
+				end
+			end
+		end
+		return false
+	end
 
 	local function respond(player: Player, code: string, detail: string?)
 		feedback:FireClient(player, code, detail)
@@ -221,6 +234,7 @@ function PlayerLifeService.Start(config: PlayerLifeConfig, onRespawn: (Player, V
 		if expectedRecord and record ~= expectedRecord then
 			return
 		end
+		local alreadyEliminated = player:GetAttribute("FNABKEliminated") == true
 		if record then
 			downedPlayers[player] = nil
 			cleanupRecord(record, true)
@@ -229,9 +243,15 @@ function PlayerLifeService.Start(config: PlayerLifeConfig, onRespawn: (Player, V
 			record.statusLabel.TextColor3 = Color3.fromRGB(255, 145, 145)
 		end
 
+		local character = record and record.character or player.Character
+		local dropRoot = record and record.root or (character and character:FindFirstChild("HumanoidRootPart"))
+		if not alreadyEliminated then
+			local dropPos = if dropRoot and dropRoot:IsA("BasePart") then dropRoot.Position else (lastPosition[player] or Vector3.zero)
+			onRespawn(player, dropPos)
+		end
+
 		player:SetAttribute("FNABKDowned", false)
 		player:SetAttribute("FNABKEliminated", true)
-		local character = record and record.character or player.Character
 		if character then
 			character:SetAttribute("FNABKDowned", false)
 			character:SetAttribute("FNABKEliminated", true)
@@ -287,7 +307,12 @@ function PlayerLifeService.Start(config: PlayerLifeConfig, onRespawn: (Player, V
 
 		local raycastParams = RaycastParams.new()
 		raycastParams.FilterType = Enum.RaycastFilterType.Exclude
-		raycastParams.FilterDescendantsInstances = { rescuerCharacter }
+		local exclude: { Instance } = { rescuerCharacter }
+		local claimPoints = Workspace:FindFirstChild("FNABKBaseClaimPoints")
+		if claimPoints then
+			table.insert(exclude, claimPoints)
+		end
+		raycastParams.FilterDescendantsInstances = exclude
 		raycastParams.IgnoreWater = true
 		local result = Workspace:Raycast(origin, direction, raycastParams)
 		return result ~= nil and result.Instance:IsDescendantOf(targetCharacter)
@@ -371,6 +396,7 @@ function PlayerLifeService.Start(config: PlayerLifeConfig, onRespawn: (Player, V
 			holdEndedAt = {},
 		}
 		downedPlayers[player] = record
+		lastPosition[player] = root.Position
 		player:SetAttribute("FNABKDowned", true)
 		player:SetAttribute("FNABKEliminated", false)
 		character:SetAttribute("FNABKDowned", true)
@@ -486,9 +512,10 @@ function PlayerLifeService.Start(config: PlayerLifeConfig, onRespawn: (Player, V
 			return humanoid.Health
 		end
 
-		if #Players:GetPlayers() > 1 then
+		if hasStandingTeammate(player) then
 			beginDownedWindow(player, character, humanoid, root)
 		elseif not respawn(player, character, humanoid, root, nil) then
+			onRespawn(player, root.Position)
 			player:SetAttribute("FNABKDowned", false)
 			player:SetAttribute("FNABKEliminated", true)
 			character:SetAttribute("FNABKDowned", false)
@@ -511,10 +538,14 @@ function PlayerLifeService.Start(config: PlayerLifeConfig, onRespawn: (Player, V
 
 			humanoid.MaxHealth = config.playerMaxHealth
 			lastHealth[player] = humanoid.Health
+			lastPosition[player] = root.Position
 			-- Roblox's default character health regeneration can otherwise make a
 			-- downed/eliminated player look alive while movement remains locked.
 			humanoid.HealthChanged:Connect(function(health: number)
-				if player.Character == character then lastHealth[player] = math.clamp(health, 0, 100) end
+				if player.Character == character then
+					lastHealth[player] = math.clamp(health, 0, 100)
+					if root.Parent then lastPosition[player] = root.Position end
+				end
 				if health > 1 and isIncapacitated(player) and player.Character == character then
 					humanoid.Health = 1
 				end
@@ -545,18 +576,43 @@ function PlayerLifeService.Start(config: PlayerLifeConfig, onRespawn: (Player, V
 				end
 				humanoid.Health = math.clamp(restoredHealth[player] or humanoid.MaxHealth, 1, humanoid.MaxHealth)
 				restoredHealth[player] = nil
+				if pendingRespawn[player] then
+					pendingRespawn[player] = nil
+					player:SetAttribute("FNABKImmuneUntil", os.clock() + 5)
+					respond(player, "YouWereRevived", "Respawned at base")
+				end
 			end
 
 			humanoid.Died:Connect(function()
 				local record = downedPlayers[player]
 				if record and record.character == character then
 					markEliminated(player, "Downed character died", record)
-				else
-					player:SetAttribute("FNABKDowned", false)
-					player:SetAttribute("FNABKEliminated", true)
-					character:SetAttribute("FNABKDowned", false)
-					character:SetAttribute("FNABKEliminated", true)
+					return
 				end
+				if player:GetAttribute("FNABKEliminated") == true then
+					return
+				end
+				local dropPos = if root.Parent then root.Position else (lastPosition[player] or Vector3.zero)
+				if roundStatus.Value == "Running" then
+					local remaining = player:GetAttribute("FNABKRespawns")
+					if typeof(remaining) == "number" and remaining > 0 then
+						onRespawn(player, dropPos)
+						player:SetAttribute("FNABKRespawns", remaining - 1)
+						player:SetAttribute("FNABKDowned", false)
+						player:SetAttribute("FNABKEliminated", false)
+						character:SetAttribute("FNABKDowned", false)
+						character:SetAttribute("FNABKEliminated", false)
+						restoredHealth[player] = config.playerMaxHealth
+						pendingRespawn[player] = true
+						return
+					end
+				end
+				onRespawn(player, dropPos)
+				player:SetAttribute("FNABKDowned", false)
+				player:SetAttribute("FNABKEliminated", true)
+				character:SetAttribute("FNABKDowned", false)
+				character:SetAttribute("FNABKEliminated", true)
+				respond(player, "Eliminated", "No respawns remaining")
 			end)
 		end)
 	end
@@ -583,22 +639,37 @@ function PlayerLifeService.Start(config: PlayerLifeConfig, onRespawn: (Player, V
 	Players.PlayerRemoving:Connect(function(player: Player)
 		registeredPlayers[player] = nil
 		local character = player.Character
-		if player:GetAttribute("FNABKDowned") == true or (character and character:GetAttribute("FNABKDowned") == true) then
-			lostDownedState = true
-		end
-		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-		local lives = player:GetAttribute("FNABKRespawns")
-		-- ponytail: offline downed/revive timers are not retained; replace with a persistent downed record.
-		sessions.save(player.UserId, if typeof(lives) == "number" then lives else 3,
-			if humanoid then math.clamp(humanoid.Health, 0, 100) else (lastHealth[player] or 100),
-			player:GetAttribute("FNABKEliminated") == true)
-		restoredHealth[player] = nil
-		lastHealth[player] = nil
 		local record = downedPlayers[player]
-		if record then
-			downedPlayers[player] = nil
-			cleanupRecord(record)
+		local wasDowned = record ~= nil or player:GetAttribute("FNABKDowned") == true
+			or (character ~= nil and character:GetAttribute("FNABKDowned") == true)
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local root = (record and record.root) or (character and character:FindFirstChild("HumanoidRootPart"))
+		local lastPos = if root and root:IsA("BasePart") then root.Position else (lastPosition[player] or Vector3.zero)
+		local rawLives = player:GetAttribute("FNABKRespawns")
+		local lives = if typeof(rawLives) == "number" then math.clamp(math.floor(rawLives), 0, 3) else 3
+		if wasDowned then
+			if record then
+				downedPlayers[player] = nil
+				cleanupRecord(record)
+			end
+			onRespawn(player, lastPos)
+			if lives > 0 then
+				sessions.save(player.UserId, lives - 1, 100, false)
+			else
+				sessions.save(player.UserId, 0, 1, true)
+			end
+		else
+			local eliminated = player:GetAttribute("FNABKEliminated") == true
+			local rawHealth = if pendingRespawn[player] then config.playerMaxHealth
+				elseif humanoid then humanoid.Health
+				else (lastHealth[player] or 100)
+			local saveHealth = if eliminated then math.clamp(rawHealth, 0, 100) else math.clamp(if rawHealth > 0 then rawHealth else 100, 1, 100)
+			sessions.save(player.UserId, lives, saveHealth, eliminated)
 		end
+		restoredHealth[player] = nil
+		pendingRespawn[player] = nil
+		lastHealth[player] = nil
+		lastPosition[player] = nil
 		for _, otherRecord in pairs(downedPlayers) do
 			otherRecord.holdStartedAt[player] = nil
 			otherRecord.holdEndedAt[player] = nil
@@ -628,7 +699,6 @@ function PlayerLifeService.Start(config: PlayerLifeConfig, onRespawn: (Player, V
 		config.reviveHealth
 	))
 	local function snapshot()
-		if lostDownedState then return nil end
 		local copy = SessionLife.restore(sessions.snapshot())
 		if not copy then return nil end
 		for _, player in ipairs(Players:GetPlayers()) do
@@ -639,7 +709,9 @@ function PlayerLifeService.Start(config: PlayerLifeConfig, onRespawn: (Player, V
 			-- ponytail: downed timers are not serialized; reject until the full life-state save exists.
 			if player:GetAttribute("FNABKDowned") == true or (character and character:GetAttribute("FNABKDowned") == true)
 				or not humanoid or typeof(lives) ~= "number" or type(eliminated) ~= "boolean" then return nil end
-			if not pcall(copy.save, player.UserId, lives, math.clamp(humanoid.Health, 0, 100), eliminated) then return nil end
+			local rawHealth = if pendingRespawn[player] then config.playerMaxHealth else humanoid.Health
+			local saveHealth = math.clamp(rawHealth, 0, 100)
+			if not pcall(copy.save, player.UserId, lives, saveHealth, eliminated) then return nil end
 		end
 		return copy.snapshot()
 	end

@@ -14,6 +14,7 @@ local REMOTE_FOLDER_NAME = "FNABKRemotes"
 local SCANNER_NAME = "Scanner"
 local SCANNER_ATTRIBUTE = "FNABKServerGrantedScanner"
 local REMOTE_MIN_INTERVAL_SECONDS = 0.08
+local FACING_DOT_MIN = 0.25
 local SCAN_POLL_INTERVAL_SECONDS = 0.1
 
 local ScannerService = {}
@@ -97,6 +98,20 @@ local function getAliveCharacter(player: Player): (Model?, BasePart?)
 	return character, root
 end
 
+local function isFacing(playerRoot: BasePart, targetRoot: BasePart): boolean
+	local look = playerRoot.CFrame.LookVector
+	local flatLook = Vector3.new(look.X, 0, look.Z)
+	local offset = targetRoot.Position - playerRoot.Position
+	local flatOffset = Vector3.new(offset.X, 0, offset.Z)
+	if flatLook.Magnitude < 0.01 then
+		return false
+	end
+	if flatOffset.Magnitude < 0.01 then
+		return true -- directly above/below; range and LOS still apply
+	end
+	return flatLook.Unit:Dot(flatOffset.Unit) >= FACING_DOT_MIN
+end
+
 local function hasLineOfSight(character: Model, playerRoot: BasePart, target: Model): boolean
 	local targetRoot = target.PrimaryPart
 	if not targetRoot then
@@ -107,8 +122,12 @@ local function hasLineOfSight(character: Model, playerRoot: BasePart, target: Mo
 	local targetPosition = targetRoot.Position + Vector3.new(0, 0.5, 0)
 	local raycastParams = RaycastParams.new()
 	raycastParams.FilterType = Enum.RaycastFilterType.Exclude
-	raycastParams.FilterDescendantsInstances = { character }
+	local excluded: { Instance } = { character }
+	local claimPoints = Workspace:FindFirstChild("FNABKBaseClaimPoints")
+	if claimPoints then table.insert(excluded, claimPoints) end
+	raycastParams.FilterDescendantsInstances = excluded
 	raycastParams.IgnoreWater = true
+	-- Do not set RespectCanCollide: enemy parts have CanCollide=false.
 
 	local result = Workspace:Raycast(origin, targetPosition - origin, raycastParams)
 	return result ~= nil and result.Instance:IsDescendantOf(target)
@@ -179,6 +198,9 @@ function ScannerService.Start(map: Folder, config: ScannerConfig)
 	end
 
 	scannerRequest.OnServerEvent:Connect(function(player: Player, targetIntent: unknown)
+		local roundState = ReplicatedStorage:FindFirstChild("FNABKRoundState")
+		local status = roundState and roundState:FindFirstChild("RoundStatus")
+		if not status or not status:IsA("StringValue") or status.Value ~= "Running" then return end
 		local now = os.clock()
 		local previousRemoteAt = lastRemoteAt[player] or -math.huge
 		if now - previousRemoteAt < REMOTE_MIN_INTERVAL_SECONDS then
@@ -217,7 +239,6 @@ function ScannerService.Start(map: Folder, config: ScannerConfig)
 			respond(player, "ScanCooldown", string.format("%.1fs", nextAllowedAt - now))
 			return
 		end
-		nextScanAt[player] = now + config.scannerCooldownSeconds
 
 		if not targetModel then
 			respond(player, "ScanMiss")
@@ -234,10 +255,17 @@ function ScannerService.Start(map: Folder, config: ScannerConfig)
 			respond(player, "ScanOutOfRange")
 			return
 		end
+		if not isFacing(playerRoot, targetRoot) then
+			respond(player, "ScanMiss", "Not facing target")
+			return
+		end
 		if not hasLineOfSight(character, playerRoot, scanTarget) then
 			respond(player, "ScanBlocked")
 			return
 		end
+
+		-- Target, range, facing and LOS all passed: only now consume the cooldown.
+		nextScanAt[player] = now + config.scannerCooldownSeconds
 
 		local scanToken = (activeScanToken[player] or 0) + 1
 		activeScanToken[player] = scanToken

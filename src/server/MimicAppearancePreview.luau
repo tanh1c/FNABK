@@ -74,9 +74,10 @@ function MimicAppearancePreview.Attach(mimic: Model, character: Model?): boolean
 	local head = visual:FindFirstChild("Head")
 	if head and head:IsA("BasePart") then
 		task.spawn(function()
-			while visual.Parent and head.Parent do
+			while visual.Parent and head.Parent and mimic.Parent and mimic:GetAttribute("MimicState") ~= "Defeated" do
 				task.wait(.5)
 				local state = mimic:GetAttribute("MimicState")
+				if state == "Defeated" then break end
 				if state == "Disguise" or state == "Suspicious" then
 					-- ponytail: short rigid head twitch; replace with a reviewed rig animation.
 					local twitch = CFrame.Angles(0, 0, math.rad(12))

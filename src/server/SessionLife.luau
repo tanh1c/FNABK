@@ -7,6 +7,7 @@ local function valid(id: any, respawns: any, health: any, eliminated: any): bool
 		and type(respawns) == "number" and respawns % 1 == 0 and respawns >= 0 and respawns <= 3
 		and type(health) == "number" and health == health and health >= 0 and health <= 100
 		and type(eliminated) == "boolean"
+		and (eliminated or health > 0)
 end
 local function create(states: { [number]: State })
 	return {

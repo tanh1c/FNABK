@@ -2,10 +2,14 @@
 -- AC-01/AC-04/AC-05/AC-07/AC-08 client slice: send intent and render server-owned feedback.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local localPlayer = Players.LocalPlayer
+local shared = ReplicatedStorage:WaitForChild("FNABKShared")
+local UITheme = require(shared:WaitForChild("UITheme"))
+
 local remotes = ReplicatedStorage:WaitForChild("FNABKRemotes")
 local attackRequest = remotes:WaitForChild("AttackRequest") :: RemoteEvent
 local attackFeedback = remotes:WaitForChild("AttackFeedback") :: RemoteEvent
@@ -13,9 +17,6 @@ local uvRequest = remotes:WaitForChild("UVRequest") :: RemoteEvent
 local uvFeedback = remotes:WaitForChild("UVFeedback") :: RemoteEvent
 local scannerRequest = remotes:WaitForChild("ScannerRequest") :: RemoteEvent
 local scannerFeedback = remotes:WaitForChild("ScannerFeedback") :: RemoteEvent
-local libraryFeedback = remotes:WaitForChild("LibraryFeedback") :: RemoteEvent
-local b4Feedback = remotes:WaitForChild("B4Feedback") :: RemoteEvent
-local gateFeedback = remotes:WaitForChild("GateFeedback") :: RemoteEvent
 local reviveFeedback = remotes:WaitForChild("ReviveFeedback") :: RemoteEvent
 local medkitFeedback = remotes:WaitForChild("MedkitFeedback") :: RemoteEvent
 local medkitRequest = remotes:WaitForChild("MedkitRequest") :: RemoteEvent
@@ -23,221 +24,480 @@ local objectiveHint = remotes:WaitForChild("ObjectiveHint") :: RemoteEvent
 local movementRequest = remotes:WaitForChild("MovementRequest") :: RemoteEvent
 
 local FEEDBACK: { [string]: { text: string, color: Color3 } } = {
-	Hit = { text = "BATON HIT", color = Color3.fromRGB(140, 220, 180) },
-	FriendlyHit = { text = "TEAMMATE HIT", color = Color3.fromRGB(255, 170, 110) },
-	Defeated = { text = "MIMIC DEFEATED", color = Color3.fromRGB(140, 220, 180) },
-	WrongfulHit = { text = "WRONGFUL HIT", color = Color3.fromRGB(240, 155, 105) },
-	Miss = { text = "BATON MISS", color = Color3.fromRGB(210, 220, 230) },
-	OutOfRange = { text = "OUT OF RANGE", color = Color3.fromRGB(240, 195, 100) },
-	Blocked = { text = "LINE OF SIGHT BLOCKED", color = Color3.fromRGB(240, 195, 100) },
-	NoBaton = { text = "EQUIP BATON (KEY 1)", color = Color3.fromRGB(240, 195, 100) },
-	Rejected = { text = "ATTACK REJECTED", color = Color3.fromRGB(240, 130, 130) },
+	Hit = { text = "HIT", color = Color3.fromRGB(140, 220, 180) },
+	FriendlyHit = { text = "TEAMMATE HIT", color = UITheme.Colors.Warning },
+	Defeated = { text = "ENEMY DEFEATED", color = Color3.fromRGB(140, 220, 180) },
+	WrongfulHit = { text = "WRONGFUL HIT", color = UITheme.Colors.Danger },
+	Miss = { text = "BATON MISS", color = UITheme.Colors.TextMuted },
+	OutOfRange = { text = "OUT OF RANGE", color = UITheme.Colors.Warning },
+	Blocked = { text = "LINE OF SIGHT BLOCKED", color = UITheme.Colors.Warning },
+	NoBaton = { text = "EQUIP BATON (KEY 1)", color = UITheme.Colors.Warning },
+	Rejected = { text = "ATTACK REJECTED", color = UITheme.Colors.Danger },
 	UVStunned = { text = "MIMIC STUNNED", color = Color3.fromRGB(145, 200, 255) },
 	UVAlreadyStunned = { text = "MIMIC ALREADY STUNNED", color = Color3.fromRGB(145, 200, 255) },
-	UVNoDevice = { text = "UV DEVICE MISSING", color = Color3.fromRGB(240, 195, 100) },
-	UVOutOfRange = { text = "UV OUT OF RANGE", color = Color3.fromRGB(240, 195, 100) },
-	UVBlocked = { text = "UV LINE OF SIGHT BLOCKED", color = Color3.fromRGB(240, 195, 100) },
-	UVMiss = { text = "UV MISS", color = Color3.fromRGB(210, 220, 230) },
-	UVCooldown = { text = "UV RECHARGING", color = Color3.fromRGB(210, 220, 230) },
-	UVRejected = { text = "UV REQUEST REJECTED", color = Color3.fromRGB(240, 130, 130) },
+	UVNoDevice = { text = "UV DEVICE MISSING", color = UITheme.Colors.Warning },
+	UVOutOfRange = { text = "UV OUT OF RANGE", color = UITheme.Colors.Warning },
+	UVBlocked = { text = "UV LINE OF SIGHT BLOCKED", color = UITheme.Colors.Warning },
+	UVMiss = { text = "UV MISS", color = UITheme.Colors.TextMuted },
+	UVCooldown = { text = "UV RECHARGING", color = UITheme.Colors.TextMuted },
+	UVRejected = { text = "UV REQUEST REJECTED", color = UITheme.Colors.Danger },
 	ScanStarted = { text = "SCANNING NPC", color = Color3.fromRGB(145, 200, 255) },
-	ScanAnomaly = { text = "ANOMALY SUSPECTED", color = Color3.fromRGB(240, 195, 100) },
+	ScanAnomaly = { text = "ANOMALY SUSPECTED", color = UITheme.Colors.Warning },
 	ScanClear = { text = "NO ANOMALY FOUND", color = Color3.fromRGB(140, 220, 180) },
-	ScanNoScanner = { text = "SCANNER MISSING", color = Color3.fromRGB(240, 195, 100) },
-	ScanOutOfRange = { text = "SCANNER OUT OF RANGE", color = Color3.fromRGB(240, 195, 100) },
-	ScanBlocked = { text = "SCANNER LINE OF SIGHT BLOCKED", color = Color3.fromRGB(240, 195, 100) },
-	ScanInterrupted = { text = "SCAN INTERRUPTED", color = Color3.fromRGB(240, 195, 100) },
-	ScanMiss = { text = "SCANNER MISS", color = Color3.fromRGB(210, 220, 230) },
-	ScanCooldown = { text = "SCANNER RECHARGING", color = Color3.fromRGB(210, 220, 230) },
-	ScanRejected = { text = "SCAN REQUEST REJECTED", color = Color3.fromRGB(240, 130, 130) },
-	LibraryLocked = { text = "LIBRARY LOCKED", color = Color3.fromRGB(240, 195, 100) },
+	ScanNoScanner = { text = "SCANNER MISSING", color = UITheme.Colors.Warning },
+	ScanOutOfRange = { text = "SCANNER OUT OF RANGE", color = UITheme.Colors.Warning },
+	ScanBlocked = { text = "SCANNER LINE OF SIGHT BLOCKED", color = UITheme.Colors.Warning },
+	ScanInterrupted = { text = "SCAN INTERRUPTED", color = UITheme.Colors.Warning },
+	ScanMiss = { text = "SCANNER MISS", color = UITheme.Colors.TextMuted },
+	ScanCooldown = { text = "SCANNER RECHARGING", color = UITheme.Colors.TextMuted },
+	ScanRejected = { text = "SCAN REQUEST REJECTED", color = UITheme.Colors.Danger },
+	LibraryLocked = { text = "LIBRARY LOCKED", color = UITheme.Colors.Warning },
 	LibraryClue = { text = "EVIDENCE", color = Color3.fromRGB(145, 200, 255) },
-	LibraryNeedEvidence = { text = "MORE EVIDENCE NEEDED", color = Color3.fromRGB(240, 195, 100) },
-	LibraryWrongAccusation = { text = "NO ANOMALY FOUND", color = Color3.fromRGB(240, 195, 100) },
+	LibraryNeedEvidence = { text = "MORE EVIDENCE NEEDED", color = UITheme.Colors.Warning },
+	LibraryWrongAccusation = { text = "NO ANOMALY FOUND", color = UITheme.Colors.Warning },
 	LibraryMimicIdentified = { text = "MIMIC IDENTIFIED", color = Color3.fromRGB(140, 220, 180) },
 	LibraryComplete = { text = "LIBRARY COMPLETE", color = Color3.fromRGB(140, 220, 180) },
-	LibraryBlocked = { text = "NPC NOT VISIBLE", color = Color3.fromRGB(240, 195, 100) },
-	LibraryRejected = { text = "INTERACTION REJECTED", color = Color3.fromRGB(240, 130, 130) },
-	B4Locked = { text = "B4 LOCKED", color = Color3.fromRGB(240, 195, 100) },
+	LibraryBlocked = { text = "NPC NOT VISIBLE", color = UITheme.Colors.Warning },
+	LibraryRejected = { text = "INTERACTION REJECTED", color = UITheme.Colors.Danger },
+	B4Locked = { text = "B4 LOCKED", color = UITheme.Colors.Warning },
 	B4FuseCollected = { text = "FUSE COLLECTED", color = Color3.fromRGB(145, 200, 255) },
-	B4NeedFuse = { text = "GENERATOR NEEDS FUSE", color = Color3.fromRGB(240, 195, 100) },
+	B4NeedFuse = { text = "GENERATOR NEEDS FUSE", color = UITheme.Colors.Warning },
 	B4PowerRestored = { text = "B4 POWER RESTORED", color = Color3.fromRGB(140, 220, 180) },
 	B4Complete = { text = "B4 COMPLETE", color = Color3.fromRGB(140, 220, 180) },
-	B4Blocked = { text = "GENERATOR NOT VISIBLE", color = Color3.fromRGB(240, 195, 100) },
-	B4Rejected = { text = "B4 INTERACTION REJECTED", color = Color3.fromRGB(240, 130, 130) },
-	GateLocked = { text = "GATE LOCKED", color = Color3.fromRGB(240, 195, 100) },
-	GateHoldCancelled = { text = "GATE HOLD CANCELLED", color = Color3.fromRGB(240, 195, 100) },
+	B4Blocked = { text = "GENERATOR NOT VISIBLE", color = UITheme.Colors.Warning },
+	B4Rejected = { text = "B4 INTERACTION REJECTED", color = UITheme.Colors.Danger },
+	GateLocked = { text = "GATE LOCKED", color = UITheme.Colors.Warning },
+	GateHoldCancelled = { text = "GATE HOLD CANCELLED", color = UITheme.Colors.Warning },
 	GateOpened = { text = "GATE 1 OPEN", color = Color3.fromRGB(140, 220, 180) },
-	GateRejected = { text = "GATE INTERACTION REJECTED", color = Color3.fromRGB(240, 130, 130) },
+	GateRejected = { text = "GATE INTERACTION REJECTED", color = UITheme.Colors.Danger },
 	RoundWon = { text = "GROUP RESCUE", color = Color3.fromRGB(140, 220, 180) },
-	RoundLost = { text = "RUN FAILED", color = Color3.fromRGB(240, 130, 130) },
-	Downed = { text = "DOWNED", color = Color3.fromRGB(255, 205, 130) },
-	Eliminated = { text = "ELIMINATED", color = Color3.fromRGB(240, 130, 130) },
-	ReviveCancelled = { text = "REVIVE CANCELLED", color = Color3.fromRGB(240, 195, 100) },
-	ReviveRejected = { text = "REVIVE REJECTED", color = Color3.fromRGB(240, 130, 130) },
+	RoundLost = { text = "RUN FAILED", color = UITheme.Colors.Danger },
+	Downed = { text = "DOWNED", color = UITheme.Colors.Warning },
+	Eliminated = { text = "ELIMINATED", color = UITheme.Colors.Danger },
+	ReviveCancelled = { text = "REVIVE CANCELLED", color = UITheme.Colors.Warning },
+	ReviveRejected = { text = "REVIVE REJECTED", color = UITheme.Colors.Danger },
 	ReviveSuccess = { text = "TEAMMATE REVIVED", color = Color3.fromRGB(140, 220, 180) },
 	YouWereRevived = { text = "YOU WERE REVIVED", color = Color3.fromRGB(140, 220, 180) },
 	MedkitPickedUp = { text = "MEDKIT COLLECTED", color = Color3.fromRGB(140, 220, 180) },
 	SupplyPickedUp = { text = "SUPPLY COLLECTED", color = Color3.fromRGB(140, 220, 180) },
-	SupplyTaken = { text = "SUPPLY ALREADY TAKEN", color = Color3.fromRGB(240, 195, 100) },
+	SupplyTaken = { text = "SUPPLY ALREADY TAKEN", color = UITheme.Colors.Warning },
 	MedkitUsed = { text = "MEDKIT USED", color = Color3.fromRGB(140, 220, 180) },
-	MedkitFull = { text = "INVENTORY FULL", color = Color3.fromRGB(240, 195, 100) },
-	MedkitNoItem = { text = "NO MEDKIT", color = Color3.fromRGB(240, 195, 100) },
-	MedkitFullHealth = { text = "HEALTH ALREADY FULL", color = Color3.fromRGB(240, 195, 100) },
-	MedkitRejected = { text = "MEDKIT UNAVAILABLE", color = Color3.fromRGB(240, 130, 130) },
+	MedkitFull = { text = "INVENTORY FULL", color = UITheme.Colors.Warning },
+	MedkitNoItem = { text = "NO MEDKIT", color = UITheme.Colors.Warning },
+	MedkitFullHealth = { text = "HEALTH ALREADY FULL", color = UITheme.Colors.Warning },
+	MedkitRejected = { text = "MEDKIT UNAVAILABLE", color = UITheme.Colors.Danger },
 	QuestComplete = { text = "SURVIVOR HELPED", color = Color3.fromRGB(140, 220, 180) },
-	QuestUnavailable = { text = "REQUEST UNAVAILABLE", color = Color3.fromRGB(240, 195, 100) },
+	QuestUnavailable = { text = "REQUEST UNAVAILABLE", color = UITheme.Colors.Warning },
 	ObjectiveHint = { text = "HINT", color = Color3.fromRGB(145, 200, 255) },
 }
 
-local function createFeedbackLabel(): TextLabel
-	local playerGui = localPlayer:WaitForChild("PlayerGui")
-	local existingGui = playerGui:FindFirstChild("FNABKCombatFeedback")
-	if existingGui then
-		local existingLabel = existingGui:FindFirstChild("Message")
-		if existingLabel and existingLabel:IsA("TextLabel") then
-			return existingLabel
-		end
-		existingGui:Destroy()
-	end
-
-	local screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "FNABKCombatFeedback"
-	screenGui.ResetOnSpawn = false
-	screenGui.IgnoreGuiInset = true
-	screenGui.Parent = playerGui
-
-	local label = Instance.new("TextLabel")
-	label.Name = "Message"
-	label.AnchorPoint = Vector2.new(0.5, 1)
-	label.Position = UDim2.new(0.5, 0, 0.88, 0)
-	label.Size = UDim2.fromOffset(370, 46)
-	label.BackgroundColor3 = Color3.fromRGB(19, 36, 55)
-	label.BackgroundTransparency = 0.15
-	label.BorderSizePixel = 0
-	label.Font = Enum.Font.GothamBold
-	label.TextColor3 = Color3.new(1, 1, 1)
-	label.TextScaled = true
-	label.TextStrokeTransparency = 0.7
-	label.Visible = false
-	label.Parent = screenGui
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = label
-	return label
-end
-
-local feedbackLabel = createFeedbackLabel()
+local feedbackGui = UITheme.createScreenGui("FNABKCombatFeedback", 10)
+local feedbackLabel = UITheme.createLabel(
+	feedbackGui,
+	"Message",
+	UDim2.fromOffset(390, 42),
+	UDim2.new(0.5, 0, 1, -64),
+	Vector2.new(0.5, 1),
+	16
+)
+feedbackLabel.Visible = false
 local feedbackVersion = 0
 
+-- Center crosshair (visible while holding Baton or a firearm) + hitmarker flash.
+local crosshair = Instance.new("Frame")
+crosshair.Name = "Crosshair"
+crosshair.AnchorPoint = Vector2.new(0.5, 0.5)
+crosshair.Position = UDim2.fromScale(0.5, 0.5)
+crosshair.Size = UDim2.fromOffset(26, 26)
+crosshair.BackgroundTransparency = 1
+crosshair.Visible = false
+crosshair.Parent = feedbackGui
+
+local function addReticleBar(parent: Instance, size: UDim2, pos: UDim2, rotation: number?, color: Color3?): Frame
+	local bar = Instance.new("Frame")
+	bar.AnchorPoint = Vector2.new(0.5, 0.5)
+	bar.Position = pos
+	bar.Size = size
+	bar.Rotation = rotation or 0
+	bar.BackgroundColor3 = color or UITheme.Colors.TextPrimary
+	bar.BorderSizePixel = 0
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(8, 14, 22)
+	stroke.Thickness = 1
+	stroke.Transparency = 0.35
+	stroke.Parent = bar
+	bar.Parent = parent
+	return bar
+end
+
+addReticleBar(crosshair, UDim2.fromOffset(2, 6), UDim2.new(0.5, 0, 0.5, -8))
+addReticleBar(crosshair, UDim2.fromOffset(2, 6), UDim2.new(0.5, 0, 0.5, 8))
+addReticleBar(crosshair, UDim2.fromOffset(6, 2), UDim2.new(0.5, -8, 0.5, 0))
+addReticleBar(crosshair, UDim2.fromOffset(6, 2), UDim2.new(0.5, 8, 0.5, 0))
+addReticleBar(crosshair, UDim2.fromOffset(2, 2), UDim2.fromScale(0.5, 0.5), 0, UITheme.Colors.Accent)
+
+local hitmarker = Instance.new("Frame")
+hitmarker.Name = "Hitmarker"
+hitmarker.AnchorPoint = Vector2.new(0.5, 0.5)
+hitmarker.Position = UDim2.fromScale(0.5, 0.5)
+hitmarker.Size = UDim2.fromOffset(28, 28)
+hitmarker.BackgroundTransparency = 1
+hitmarker.Visible = false
+hitmarker.Parent = feedbackGui
+
+local hitmarkerTicks: { Frame } = {
+	addReticleBar(hitmarker, UDim2.fromOffset(2, 8), UDim2.new(0.5, -6, 0.5, -6), -45),
+	addReticleBar(hitmarker, UDim2.fromOffset(2, 8), UDim2.new(0.5, 6, 0.5, -6), 45),
+	addReticleBar(hitmarker, UDim2.fromOffset(2, 8), UDim2.new(0.5, -6, 0.5, 6), 45),
+	addReticleBar(hitmarker, UDim2.fromOffset(2, 8), UDim2.new(0.5, 6, 0.5, 6), -45),
+}
+local hitmarkerVersion = 0
+local function flashHitmarker(isDefeat: boolean)
+	hitmarkerVersion += 1
+	local version = hitmarkerVersion
+	local color = if isDefeat then UITheme.Colors.Warning else UITheme.Colors.TextPrimary
+	for _, tickBar in ipairs(hitmarkerTicks) do
+		tickBar.BackgroundColor3 = color
+	end
+	hitmarker.Visible = true
+	task.delay(0.16, function()
+		if hitmarkerVersion == version and hitmarker.Parent then
+			hitmarker.Visible = false
+		end
+	end)
+end
+
+-- Full-screen red damage vignette pulse when the local humanoid loses HP.
+local damageVignette = Instance.new("Frame")
+damageVignette.Name = "DamageVignette"
+damageVignette:SetAttribute("NoResponsiveScale", true)
+damageVignette.Size = UDim2.fromScale(1, 1)
+damageVignette.Position = UDim2.fromScale(0, 0)
+damageVignette.BackgroundTransparency = 1
+damageVignette.ZIndex = 1
+damageVignette.Visible = false
+damageVignette.Parent = feedbackGui
+
+local vignetteEdges: { Frame } = {}
+local function createVignetteEdge(name: string, size: UDim2, pos: UDim2, rotation: number): Frame
+	local edge = Instance.new("Frame")
+	edge.Name = name
+	edge.Size = size
+	edge.Position = pos
+	edge.BackgroundColor3 = UITheme.Colors.Danger
+	edge.BackgroundTransparency = 1
+	edge.BorderSizePixel = 0
+	local gradient = Instance.new("UIGradient")
+	gradient.Rotation = rotation
+	gradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	gradient.Parent = edge
+	edge.Parent = damageVignette
+	table.insert(vignetteEdges, edge)
+	return edge
+end
+
+createVignetteEdge("TopEdge", UDim2.new(1, 0, 0.16, 0), UDim2.fromScale(0, 0), 90)
+createVignetteEdge("BottomEdge", UDim2.new(1, 0, 0.16, 0), UDim2.fromScale(0, 0.84), 270)
+createVignetteEdge("LeftEdge", UDim2.new(0.12, 0, 1, 0), UDim2.fromScale(0, 0), 0)
+createVignetteEdge("RightEdge", UDim2.new(0.12, 0, 1, 0), UDim2.fromScale(0.88, 0), 180)
+
+local vignetteVersion = 0
+local function pulseDamageVignette()
+	vignetteVersion += 1
+	local version = vignetteVersion
+	damageVignette.Visible = true
+	for _, edge in ipairs(vignetteEdges) do
+		edge.BackgroundTransparency = 0.25
+		TweenService:Create(
+			edge,
+			TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ BackgroundTransparency = 1 }
+		):Play()
+	end
+	task.delay(0.42, function()
+		if vignetteVersion == version and damageVignette.Parent then
+			damageVignette.Visible = false
+		end
+	end)
+end
+
+-- Round HUD + Top-Right status stack + Bottom-Left vitals stack + Controls Help overlay.
 local roundState = ReplicatedStorage:WaitForChild("FNABKRoundState")
 local roundStatus = roundState:WaitForChild("RoundStatus") :: StringValue
 local roundTimeRemaining = roundState:WaitForChild("RoundTimeRemaining") :: IntValue
 local survivalDay = roundState:WaitForChild("SurvivalDay") :: IntValue
 local survivalPhase = roundState:WaitForChild("SurvivalPhase") :: StringValue
 
-local function createRoundHud(): TextLabel
-	local playerGui = localPlayer:WaitForChild("PlayerGui")
-	local existingGui = playerGui:FindFirstChild("FNABKRoundHUD")
-	if existingGui then
-		local existingLabel = existingGui:FindFirstChild("Status")
-		if existingLabel and existingLabel:IsA("TextLabel") then
-			return existingLabel
-		end
-		existingGui:Destroy()
-	end
+local roundGui = UITheme.createScreenGui("FNABKRoundHUD", 5)
 
-	local screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "FNABKRoundHUD"
-	screenGui.ResetOnSpawn = false
-	screenGui.IgnoreGuiInset = true
-	screenGui.Parent = playerGui
-
-	local label = Instance.new("TextLabel")
-	label.Name = "Status"
-	label.AnchorPoint = Vector2.new(0.5, 0)
-	label.Position = UDim2.new(0.5, 0, 0, 8)
-	label.Size = UDim2.fromOffset(470, 38)
-	label.BackgroundColor3 = Color3.fromRGB(19, 36, 55)
-	label.BackgroundTransparency = 0.15
-	label.BorderSizePixel = 0
-	label.Font = Enum.Font.GothamBold
-	label.TextColor3 = Color3.new(1, 1, 1)
-	label.TextScaled = true
-	label.TextStrokeTransparency = 0.7
-	label.Parent = screenGui
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = label
-	return label
-end
-
-local roundHud = createRoundHud()
-local objectiveHud = roundHud:Clone()
-objectiveHud.Name = "Objective"
-objectiveHud.Position = UDim2.new(0.5, 0, 0, 48)
-objectiveHud.Size = UDim2.fromOffset(470, 30)
-objectiveHud.Parent = roundHud.Parent
+local roundHud = UITheme.createLabel(
+	roundGui,
+	"Status",
+	UDim2.fromOffset(470, 36),
+	UDim2.new(0.5, 0, 0, 8),
+	Vector2.new(0.5, 0),
+	18
+)
+local objectiveHud = UITheme.createLabel(
+	roundGui,
+	"Objective",
+	UDim2.fromOffset(470, 28),
+	UDim2.new(0.5, 0, 0, 48),
+	Vector2.new(0.5, 0),
+	14
+)
+objectiveHud.BackgroundColor3 = UITheme.Colors.SurfaceAlt
 local objectives: Folder? = nil
 
-local trustHud = roundHud:Clone()
-trustHud.Name = "Trust"
-trustHud.AnchorPoint = Vector2.new(1, 0)
-trustHud.Position = UDim2.new(1, -12, 0, 92)
-trustHud.Size = UDim2.fromOffset(190, 32)
+-- Top-Right stack (X=1, -12, Anchor (1, 0)): Trust -> Medkit -> Inventory (InventoryHud) -> Controls
+local trustHud = UITheme.createLabel(
+	roundGui,
+	"Trust",
+	UDim2.fromOffset(196, 30),
+	UDim2.new(1, -12, 0, 56),
+	Vector2.new(1, 0),
+	14
+)
 trustHud.Text = "TRUST —"
-trustHud.Parent = roundHud.Parent
 task.spawn(function()
 	local trust = roundState:WaitForChild("Trust") :: IntValue
 	local function refreshTrust()
 		local tier = if trust.Value >= 70 then "NORMAL" elseif trust.Value >= 30 then "WARY" else "NO TRADE"
 		trustHud.Text = string.format("TRUST %d | %s", trust.Value, tier)
+		trustHud.TextColor3 = if trust.Value >= 70
+			then UITheme.Colors.TextPrimary
+			elseif trust.Value >= 30 then UITheme.Colors.Warning
+			else UITheme.Colors.Danger
 	end
 	trust.Changed:Connect(refreshTrust)
 	refreshTrust()
 end)
 
-local medkitHud = Instance.new("TextLabel")
-medkitHud.Name = "MedkitStatus"
-medkitHud.AnchorPoint = Vector2.new(1, 0)
-medkitHud.Position = UDim2.new(1, -12, 0, 12)
-medkitHud.Size = UDim2.fromOffset(190, 32)
-medkitHud.BackgroundColor3 = Color3.fromRGB(19, 36, 55)
-medkitHud.BackgroundTransparency = 0.15
-medkitHud.BorderSizePixel = 0
-medkitHud.Font = Enum.Font.GothamBold
-medkitHud.TextColor3 = Color3.new(1, 1, 1)
-medkitHud.TextScaled = true
-medkitHud.Parent = roundHud.Parent
+local medkitHud = UITheme.createLabel(
+	roundGui,
+	"MedkitStatus",
+	UDim2.fromOffset(196, 30),
+	UDim2.new(1, -12, 0, 92),
+	Vector2.new(1, 0),
+	14
+)
 local function refreshMedkitHud()
-	local count = localPlayer:GetAttribute("FNABKMedkitCount") or 0
-	medkitHud.Text = if count > 0 then string.format("MEDKIT: %d | R", count) else "MEDKIT: 0"
+	local raw = localPlayer:GetAttribute("FNABKMedkitCount")
+	local count = if typeof(raw) == "number" then raw else 0
+	medkitHud.Text = string.format("MEDKIT: %d | H", count)
+	medkitHud.TextColor3 = if count > 0 then UITheme.Colors.TextPrimary else UITheme.Colors.TextMuted
 end
 localPlayer:GetAttributeChangedSignal("FNABKMedkitCount"):Connect(refreshMedkitHud)
 refreshMedkitHud()
 
-local staminaHud = Instance.new("TextLabel")
-staminaHud.Name = "StaminaStatus"
-staminaHud.AnchorPoint = Vector2.new(0, 1)
-staminaHud.Position = UDim2.new(0, 12, 1, -74)
-staminaHud.Size = UDim2.fromOffset(190, 32)
-staminaHud.BackgroundColor3 = Color3.fromRGB(19, 36, 55)
-staminaHud.BackgroundTransparency = 0.15
-staminaHud.BorderSizePixel = 0
-staminaHud.Font = Enum.Font.GothamBold
-staminaHud.TextColor3 = Color3.new(1, 1, 1)
-staminaHud.TextScaled = true
-staminaHud.Parent = roundHud.Parent
-local function refreshStaminaHud()
-	local stamina = localPlayer:GetAttribute("FNABKStamina")
-	staminaHud.Text = string.format("STAMINA %d/100%s", if typeof(stamina) == "number" then stamina else 100,
-		if localPlayer:GetAttribute("FNABKCrouching") == true then " | CROUCH" else "")
+local controlsButton = UITheme.createButton(
+	roundGui,
+	"ControlsToggle",
+	"CONTROLS [F1]",
+	UDim2.fromOffset(196, 28),
+	UDim2.new(1, -12, 0, 166),
+	Vector2.new(1, 0),
+	UITheme.Colors.SurfaceAlt
+)
+
+-- Controls Help overlay (toggled by F1 or the CONTROLS [F1] button).
+local controlsOverlay = Instance.new("Frame")
+controlsOverlay.Name = "ControlsOverlay"
+controlsOverlay.AnchorPoint = Vector2.new(0.5, 0.5)
+controlsOverlay.Position = UDim2.fromScale(0.5, 0.5)
+controlsOverlay.Size = UDim2.fromOffset(520, 410)
+controlsOverlay.ZIndex = 20
+controlsOverlay.Visible = false
+UITheme.stylePanel(controlsOverlay, UITheme.Colors.Surface, 12)
+controlsOverlay.Parent = roundGui
+
+local controlsHeader = Instance.new("TextLabel")
+controlsHeader.Name = "Header"
+controlsHeader.Size = UDim2.new(1, -108, 0, 32)
+controlsHeader.Position = UDim2.fromOffset(0, 0)
+controlsHeader.BackgroundTransparency = 1
+controlsHeader.Text = "CONTROLS & KEYBINDS"
+controlsHeader.TextXAlignment = Enum.TextXAlignment.Left
+UITheme.styleText(controlsHeader, 18, UITheme.Colors.TextPrimary)
+controlsHeader.Parent = controlsOverlay
+
+local controlsClose = UITheme.createButton(
+	controlsOverlay,
+	"Close",
+	"CLOSE [F1]",
+	UDim2.fromOffset(100, 30),
+	UDim2.new(1, 0, 0, 0),
+	Vector2.new(1, 0),
+	UITheme.Colors.Danger
+)
+
+local KEYBIND_ROWS: { { string } } = {
+	{ "WASD", "Move" },
+	{ "Shift", "Sprint" },
+	{ "C", "Crouch" },
+	{ "LMB", "Attack / Fire" },
+	{ "R", "Reload Firearm" },
+	{ "H", "Use Medkit" },
+	{ "Tab / B", "Inventory" },
+	{ "M", "Campus Map" },
+	{ "E", "Interact / Revive" },
+	{ "F", "UV Device" },
+	{ "Q", "Scanner" },
+	{ "G", "Rescue Station / Signal" },
+	{ "P", "Base Power" },
+	{ "L", "Barricade" },
+	{ "V", "Bag Weapon" },
+	{ "K", "Survivor Info" },
+	{ "[ / ]", "Spectate Prev / Next" },
+	{ "F1", "Toggle Controls Help" },
+}
+
+local keyList = Instance.new("Frame")
+keyList.Name = "KeyList"
+keyList.Position = UDim2.fromOffset(0, 40)
+keyList.Size = UDim2.new(1, 0, 1, -40)
+keyList.BackgroundTransparency = 1
+keyList.Parent = controlsOverlay
+
+local grid = Instance.new("UIGridLayout")
+grid.CellSize = UDim2.new(0.49, 0, 0, 32)
+grid.CellPadding = UDim2.new(0.02, 0, 0, 6)
+grid.SortOrder = Enum.SortOrder.LayoutOrder
+grid.Parent = keyList
+
+for index, pair in ipairs(KEYBIND_ROWS) do
+	local row = Instance.new("Frame")
+	row.Name = "Row" .. index
+	row.LayoutOrder = index
+	UITheme.stylePanel(row, UITheme.Colors.SurfaceAlt, 4)
+	row.Parent = keyList
+
+	local keyBadge = Instance.new("TextLabel")
+	keyBadge.Size = UDim2.new(0, 74, 1, 0)
+	keyBadge.BackgroundColor3 = UITheme.Colors.Accent
+	keyBadge.BackgroundTransparency = 0.25
+	keyBadge.BorderSizePixel = 0
+	keyBadge.Text = pair[1]
+	UITheme.styleText(keyBadge, 13, UITheme.Colors.TextPrimary)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 4)
+	corner.Parent = keyBadge
+	keyBadge.Parent = row
+
+	local desc = Instance.new("TextLabel")
+	desc.Position = UDim2.fromOffset(82, 0)
+	desc.Size = UDim2.new(1, -84, 1, 0)
+	desc.BackgroundTransparency = 1
+	desc.Text = pair[2]
+	desc.TextXAlignment = Enum.TextXAlignment.Left
+	UITheme.styleText(desc, 13, UITheme.Colors.TextMuted)
+	desc.Parent = row
 end
+
+local function toggleControlsOverlay()
+	controlsOverlay.Visible = not controlsOverlay.Visible
+end
+controlsButton.Activated:Connect(toggleControlsOverlay)
+controlsClose.Activated:Connect(function()
+	controlsOverlay.Visible = false
+end)
+
+-- Bottom-Left vitals stack (X=0, 12, Anchor (0, 1)): HealthStatus -> StaminaStatus -> NeedsLabel (InventoryHud)
+local function createBarHud(name: string, size: UDim2, pos: UDim2, fillColor: Color3): (Frame, Frame, TextLabel)
+	local container = Instance.new("Frame")
+	container.Name = name
+	container.AnchorPoint = Vector2.new(0, 1)
+	container.Position = pos
+	container.Size = size
+	container.ClipsDescendants = true
+	UITheme.stylePanel(container, UITheme.Colors.Surface)
+	container.Parent = roundGui
+
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = fillColor
+	fill.BackgroundTransparency = 0.45
+	fill.BorderSizePixel = 0
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(0, 7)
+	fillCorner.Parent = fill
+	fill.Parent = container
+
+	local text = Instance.new("TextLabel")
+	text.Name = "Label"
+	text.Size = UDim2.new(1, -12, 1, 0)
+	text.Position = UDim2.fromOffset(6, 0)
+	text.BackgroundTransparency = 1
+	text.ZIndex = 2
+	UITheme.styleText(text, 14, UITheme.Colors.TextPrimary)
+	text.Parent = container
+	return container, fill, text
+end
+
+local _, healthFill, healthLabel = createBarHud(
+	"HealthStatus",
+	UDim2.fromOffset(230, 32),
+	UDim2.new(0, 12, 1, -16),
+	UITheme.Colors.Accent
+)
+local _, staminaFill, staminaLabel = createBarHud(
+	"StaminaStatus",
+	UDim2.fromOffset(230, 30),
+	UDim2.new(0, 12, 1, -54),
+	UITheme.Colors.Accent
+)
+
+local activeHumanoid: Humanoid? = nil
+local function refreshHealthHud()
+	local downed = localPlayer:GetAttribute("FNABKDowned") == true
+	local eliminated = localPlayer:GetAttribute("FNABKEliminated") == true
+	local respawnsRaw = localPlayer:GetAttribute("FNABKRespawns")
+	local respawns = if typeof(respawnsRaw) == "number" then math.max(0, math.floor(respawnsRaw)) else 3
+	local hp = if activeHumanoid then math.max(0, math.ceil(activeHumanoid.Health)) else 100
+	local maxHp = if activeHumanoid and activeHumanoid.MaxHealth > 0 then math.ceil(activeHumanoid.MaxHealth) else 100
+	local ratio = math.clamp(hp / math.max(1, maxHp), 0, 1)
+
+	if eliminated then
+		healthFill.Size = UDim2.fromScale(0, 1)
+		healthFill.BackgroundColor3 = UITheme.Colors.Danger
+		healthLabel.Text = "ELIMINATED  |  0 LIVES"
+		healthLabel.TextColor3 = UITheme.Colors.Danger
+	elseif downed then
+		healthFill.Size = UDim2.fromScale(math.max(0.08, ratio), 1)
+		healthFill.BackgroundColor3 = UITheme.Colors.Warning
+		healthLabel.Text = string.format("DOWNED  |  LIVES %d", respawns)
+		healthLabel.TextColor3 = UITheme.Colors.Warning
+	else
+		healthFill.Size = UDim2.fromScale(ratio, 1)
+		healthFill.BackgroundColor3 = if ratio > 0.5
+			then UITheme.Colors.Accent
+			elseif ratio > 0.25 then UITheme.Colors.Warning
+			else UITheme.Colors.Danger
+		healthLabel.Text = string.format("HP %d/%d  |  LIVES %d", hp, maxHp, respawns)
+		healthLabel.TextColor3 = if ratio <= 0.25 then UITheme.Colors.Danger else UITheme.Colors.TextPrimary
+	end
+end
+
+local function refreshStaminaHud()
+	local raw = localPlayer:GetAttribute("FNABKStamina")
+	local stamina = if typeof(raw) == "number" then math.clamp(math.floor(raw), 0, 100) else 100
+	local crouching = localPlayer:GetAttribute("FNABKCrouching") == true
+	staminaFill.Size = UDim2.fromScale(stamina / 100, 1)
+	staminaFill.BackgroundColor3 = if stamina <= 20 then UITheme.Colors.Warning else UITheme.Colors.Accent
+	staminaLabel.Text = string.format("STAMINA %d/100%s", stamina, if crouching then " | CROUCH" else "")
+end
+
 localPlayer:GetAttributeChangedSignal("FNABKStamina"):Connect(refreshStaminaHud)
 localPlayer:GetAttributeChangedSignal("FNABKCrouching"):Connect(refreshStaminaHud)
+localPlayer:GetAttributeChangedSignal("FNABKRespawns"):Connect(refreshHealthHud)
+localPlayer:GetAttributeChangedSignal("FNABKDowned"):Connect(refreshHealthHud)
+localPlayer:GetAttributeChangedSignal("FNABKEliminated"):Connect(refreshHealthHud)
 refreshStaminaHud()
+refreshHealthHud()
 
 local crouchRequested = false
 local leftShiftHeld = false
@@ -252,10 +512,14 @@ end
 UserInputService.WindowFocusReleased:Connect(clearMovementInput)
 localPlayer.CharacterAdded:Connect(clearMovementInput)
 localPlayer:GetAttributeChangedSignal("FNABKDowned"):Connect(function()
-	if localPlayer:GetAttribute("FNABKDowned") == true then clearMovementInput() end
+	if localPlayer:GetAttribute("FNABKDowned") == true then
+		clearMovementInput()
+	end
 end)
 localPlayer:GetAttributeChangedSignal("FNABKEliminated"):Connect(function()
-	if localPlayer:GetAttribute("FNABKEliminated") == true then clearMovementInput() end
+	if localPlayer:GetAttribute("FNABKEliminated") == true then
+		clearMovementInput()
+	end
 end)
 
 local function refreshRoundHud()
@@ -300,17 +564,17 @@ local function refreshRoundHud()
 	roundHud.Text = string.format("DAY %d   |   %s   |   %s", survivalDay.Value, string.upper(survivalPhase.Value), timeText)
 	objectiveHud.Text = objectiveText
 	if terminal and (result == "LeftBehind" or result == "Eliminated") then
-		roundHud.TextColor3 = Color3.fromRGB(240, 130, 130)
+		roundHud.TextColor3 = UITheme.Colors.Danger
 	elseif roundStatus.Value == "Won" then
 		roundHud.TextColor3 = Color3.fromRGB(140, 220, 180)
 	elseif roundStatus.Value == "Lost" then
-		roundHud.TextColor3 = Color3.fromRGB(240, 130, 130)
+		roundHud.TextColor3 = UITheme.Colors.Danger
 	elseif localPlayer:GetAttribute("FNABKDowned") == true then
-		roundHud.TextColor3 = Color3.fromRGB(255, 205, 130)
+		roundHud.TextColor3 = UITheme.Colors.Warning
 	elseif localPlayer:GetAttribute("FNABKEliminated") == true then
-		roundHud.TextColor3 = Color3.fromRGB(240, 130, 130)
+		roundHud.TextColor3 = UITheme.Colors.Danger
 	else
-		roundHud.TextColor3 = Color3.new(1, 1, 1)
+		roundHud.TextColor3 = UITheme.Colors.TextPrimary
 	end
 end
 
@@ -331,17 +595,61 @@ task.spawn(function()
 	refreshRoundHud()
 end)
 
+local function hasEquippedWeapon(character: Model?): boolean
+	if not character then
+		return false
+	end
+	for _, name in ipairs({ "Baton", "Pistol", "Rifle", "Shotgun" }) do
+		local tool = character:FindFirstChild(name)
+		if tool and tool:IsA("Tool") then
+			return true
+		end
+	end
+	return false
+end
+
 local function hideOwnRevivePrompt(instance: Instance)
 	if instance:IsA("ProximityPrompt") and instance.Name == "FNABKRevivePrompt" then
 		instance.Enabled = false
 	end
 end
 
+local characterConnections: { RBXScriptConnection } = {}
 local function watchOwnCharacter(character: Model)
+	for _, connection in ipairs(characterConnections) do
+		connection:Disconnect()
+	end
+	table.clear(characterConnections)
+
 	for _, descendant in ipairs(character:GetDescendants()) do
 		hideOwnRevivePrompt(descendant)
 	end
-	character.DescendantAdded:Connect(hideOwnRevivePrompt)
+	table.insert(characterConnections, character.DescendantAdded:Connect(hideOwnRevivePrompt))
+
+	local function refreshCrosshair()
+		crosshair.Visible = hasEquippedWeapon(character)
+	end
+	table.insert(characterConnections, character.ChildAdded:Connect(refreshCrosshair))
+	table.insert(characterConnections, character.ChildRemoved:Connect(refreshCrosshair))
+	refreshCrosshair()
+
+	task.spawn(function()
+		local humanoid = character:WaitForChild("Humanoid", 10)
+		if not humanoid or not humanoid:IsA("Humanoid") or localPlayer.Character ~= character then
+			return
+		end
+		activeHumanoid = humanoid
+		local lastHealth = humanoid.Health
+		table.insert(characterConnections, humanoid.HealthChanged:Connect(function(newHealth: number)
+			if newHealth < lastHealth - 0.1 then
+				pulseDamageVignette()
+			end
+			lastHealth = newHealth
+			refreshHealthHud()
+		end))
+		table.insert(characterConnections, humanoid:GetPropertyChangedSignal("MaxHealth"):Connect(refreshHealthHud))
+		refreshHealthHud()
+	end)
 end
 
 localPlayer.CharacterAdded:Connect(watchOwnCharacter)
@@ -354,7 +662,7 @@ local function displayFeedback(code: string, detail: string?)
 	feedbackVersion += 1
 	local thisVersion = feedbackVersion
 	local isClue = code == "LibraryClue" or code == "ObjectiveHint"
-	feedbackLabel.Size = if isClue then UDim2.fromOffset(620, 76) else UDim2.fromOffset(370, 46)
+	feedbackLabel.Size = if isClue then UDim2.fromOffset(560, 64) else UDim2.fromOffset(390, 42)
 	feedbackLabel.Text = if detail and detail ~= "" then definition.text .. "  |  " .. detail else definition.text
 	feedbackLabel.TextColor3 = definition.color
 	feedbackLabel.Visible = true
@@ -394,9 +702,11 @@ local function getAimedNpc(includePlayers: boolean?): Model?
 	local instance: Instance? = result.Instance
 	while instance and instance ~= Workspace do
 		if instance:IsA("Model") then
-			if includePlayers and Players:GetPlayerFromCharacter(instance) then return instance end
+			if includePlayers and Players:GetPlayerFromCharacter(instance) then
+				return instance
+			end
 			local npcType = instance:GetAttribute("NPCType")
-			if npcType == "Mimic" or npcType == "Student" then
+			if npcType == "Mimic" or npcType == "Student" or npcType == "Creature" or npcType == "Machine" then
 				return instance
 			end
 		end
@@ -409,7 +719,9 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	if gameProcessed then
 		return
 	end
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+	if input.KeyCode == Enum.KeyCode.F1 then
+		toggleControlsOverlay()
+	elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
 		if equippedBaton() then
 			-- This is only target intent. The server rechecks target, range, LOS and cooldown.
 			attackRequest:FireServer(getAimedNpc(true))
@@ -420,10 +732,14 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	elseif input.KeyCode == Enum.KeyCode.Q then
 		-- Scanner sends only the aimed NPC; the server owns scan duration and classification.
 		scannerRequest:FireServer(getAimedNpc())
-	elseif input.KeyCode == Enum.KeyCode.R then
+	elseif input.KeyCode == Enum.KeyCode.H then
 		medkitRequest:FireServer()
 	elseif input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
-		if input.KeyCode == Enum.KeyCode.LeftShift then leftShiftHeld = true else rightShiftHeld = true end
+		if input.KeyCode == Enum.KeyCode.LeftShift then
+			leftShiftHeld = true
+		else
+			rightShiftHeld = true
+		end
 		movementRequest:FireServer("Sprint", true)
 	elseif input.KeyCode == Enum.KeyCode.C then
 		crouchRequested = not crouchRequested
@@ -432,14 +748,23 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 end)
 
 UserInputService.InputEnded:Connect(function(input: InputObject)
-	if input.KeyCode == Enum.KeyCode.LeftShift then leftShiftHeld = false
-	elseif input.KeyCode == Enum.KeyCode.RightShift then rightShiftHeld = false
-	else return end
+	if input.KeyCode == Enum.KeyCode.LeftShift then
+		leftShiftHeld = false
+	elseif input.KeyCode == Enum.KeyCode.RightShift then
+		rightShiftHeld = false
+	else
+		return
+	end
 	movementRequest:FireServer("Sprint", leftShiftHeld or rightShiftHeld)
 end)
 
 attackFeedback.OnClientEvent:Connect(function(code: string, detail: string?)
-	if code == "Cooldown" then return end
+	if code == "Cooldown" then
+		return
+	end
+	if code == "Hit" or code == "Defeated" then
+		flashHitmarker(code == "Defeated")
+	end
 	displayFeedback(code, detail)
 end)
 
@@ -451,23 +776,14 @@ scannerFeedback.OnClientEvent:Connect(function(code: string, detail: string?)
 	displayFeedback(code, detail)
 end)
 
-libraryFeedback.OnClientEvent:Connect(function(code: string, detail: string?)
-	displayFeedback(code, detail)
-end)
-
-b4Feedback.OnClientEvent:Connect(function(code: string, detail: string?)
-	displayFeedback(code, detail)
-end)
-
-gateFeedback.OnClientEvent:Connect(function(code: string, detail: string?)
-	displayFeedback(code, detail)
-end)
-
 reviveFeedback.OnClientEvent:Connect(function(code: string, detail: string?)
 	displayFeedback(code, detail)
 end)
 
 medkitFeedback.OnClientEvent:Connect(function(code: string, detail: string?)
+	if code == "Hit" or code == "Defeated" then
+		flashHitmarker(code == "Defeated")
+	end
 	displayFeedback(code, detail)
 end)
 
@@ -475,4 +791,26 @@ objectiveHint.OnClientEvent:Connect(function(detail: string)
 	displayFeedback("ObjectiveHint", detail)
 end)
 
-print("[FNABK] Round HUD, Gate/revive feedback, Baton, UV, Scanner, Library and B4 ready")
+-- Legacy A01 mission feedback remotes may not exist in Survival mode; bind lazily without blocking.
+local optionalRemotes: { [string]: boolean } = {
+	LibraryFeedback = false,
+	B4Feedback = false,
+	GateFeedback = false,
+}
+local function tryBindOptionalRemote(child: Instance)
+	if optionalRemotes[child.Name] == false and child:IsA("RemoteEvent") then
+		optionalRemotes[child.Name] = true
+		child.OnClientEvent:Connect(function(code: string, detail: string?)
+			displayFeedback(code, detail)
+		end)
+	end
+end
+for name in pairs(optionalRemotes) do
+	local existing = remotes:FindFirstChild(name)
+	if existing then
+		tryBindOptionalRemote(existing)
+	end
+end
+remotes.ChildAdded:Connect(tryBindOptionalRemote)
+
+print("[FNABK] Round HUD, vitals, crosshair, controls help, Baton, UV, Scanner ready")

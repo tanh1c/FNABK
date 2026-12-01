@@ -46,6 +46,7 @@ function Machine.Start(map: Folder, position: Vector3, damage: (Player, number) 
 	end)
 	task.spawn(function()
 		local sight: { [Player]: number } = {}
+		local sightRemoving = Players.PlayerRemoving:Connect(function(player) sight[player] = nil end)
 		local current: Player? = nil
 		local cooldown, last = 0, os.clock()
 		local nextPath = 0
@@ -151,6 +152,7 @@ function Machine.Start(map: Folder, position: Vector3, damage: (Player, number) 
 			end
 			task.wait(.1)
 		end
+		sightRemoving:Disconnect()
 		connection:Disconnect()
 		if model.Parent then model:Destroy() end
 	end)

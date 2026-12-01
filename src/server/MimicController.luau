@@ -119,7 +119,7 @@ function MimicController.Start(mimic: Model, config: MimicConfig, applyPlayerDam
 			print(string.format("[FNABK][Mimic] %s -> %s", previousState, nextState))
 		end
 	end
-	gunshot.Event:Connect(function(position: Vector3, radius: number)
+	local gunshotConnection = gunshot.Event:Connect(function(position: Vector3, radius: number)
 		local observedState = mimic:GetAttribute("MimicState")
 		if not mimic.Parent or observedState == states.Defeated or observedState == states.Stunned
 			or currentState == states.Defeated or currentState == states.Stunned
@@ -129,6 +129,14 @@ function MimicController.Start(mimic: Model, config: MimicConfig, applyPlayerDam
 		suspiciousFromNoise = true
 		suspiciousUntil = os.clock() + config.mimicSuspiciousSeconds
 		setState(states.Suspicious)
+	end)
+
+	mimic.Destroying:Once(function()
+		gunshotConnection:Disconnect()
+		if blockedConnection then
+			blockedConnection:Disconnect()
+			blockedConnection = nil
+		end
 	end)
 
 	local function findVisibleTarget(): VisibleTarget?
@@ -173,7 +181,7 @@ function MimicController.Start(mimic: Model, config: MimicConfig, applyPlayerDam
 
 			local raycastParams = RaycastParams.new()
 			raycastParams.FilterType = Enum.RaycastFilterType.Exclude
-			raycastParams.FilterDescendantsInstances = { mimic, character }
+			raycastParams.FilterDescendantsInstances = { mimic, character, Workspace:FindFirstChild("FNABKBaseClaimPoints") }
 			raycastParams.IgnoreWater = true
 
 			local targetPosition = targetRoot.Position + Vector3.new(0, 1, 0)
@@ -356,14 +364,46 @@ function MimicController.Start(mimic: Model, config: MimicConfig, applyPlayerDam
 		config.mimicSpeed
 	))
 
+	local roundState = ReplicatedStorage:FindFirstChild("FNABKRoundState")
+	local lastHealth = mimic:GetAttribute("MimicHealth")
+
+	-- Damage on a disguised/searching Mimic reveals it and sends it after the nearest living player.
+	local function aggroFromDamage(now: number)
+		if currentState ~= states.Disguise and currentState ~= states.Suspicious and currentState ~= states.Search then return end
+		local nearest: Vector3? = nil
+		local nearestDistance = math.huge
+		for _, player in ipairs(Players:GetPlayers()) do
+			local character = player.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			local targetRoot = character and character:FindFirstChild("HumanoidRootPart")
+			if character and humanoid and humanoid.Health > 0 and targetRoot and targetRoot:IsA("BasePart")
+				and player:GetAttribute("FNABKDowned") ~= true and player:GetAttribute("FNABKEliminated") ~= true then
+				local distance = (targetRoot.Position - root.Position).Magnitude
+				if distance < nearestDistance then nearest, nearestDistance = targetRoot.Position, distance end
+			end
+		end
+		if nearest then updateLastKnownPosition(nearest) end
+		suspiciousFromNoise = false
+		lastSeenAt = now
+		nextPathAt = 0
+		setState(states.Chase)
+	end
+
 	task.spawn(function()
 		while mimic.Parent and mimic:GetAttribute("MimicState") ~= states.Defeated do
 			local deltaTime = task.wait(UPDATE_INTERVAL_SECONDS)
+			local roundStatus = roundState and roundState:FindFirstChild("RoundStatus")
+			local roundValue = if roundStatus and roundStatus:IsA("StringValue") then roundStatus.Value else nil
+			if roundValue == "Won" or roundValue == "Lost" then break end
+			if roundValue ~= nil and roundValue ~= "Running" then continue end
 			if mimic:GetAttribute("MimicState") == states.Defeated then
 				currentState = states.Defeated
 				break
 			end
 			local now = os.clock()
+			local health = mimic:GetAttribute("MimicHealth")
+			if typeof(health) == "number" and typeof(lastHealth) == "number" and health < lastHealth and health > 0 then aggroFromDamage(now) end
+			lastHealth = health
 			if mimic:GetAttribute("MimicState") == states.Stunned and currentState ~= states.Stunned then
 				local stunLastKnownPosition = mimic:GetAttribute("MimicLastKnownPosition")
 				if typeof(stunLastKnownPosition) == "Vector3" then

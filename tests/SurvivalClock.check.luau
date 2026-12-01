@@ -78,4 +78,12 @@ for _, event in ipairs(observed) do
 end
 assert(warnings == 11 and starts == 11)
 assert(table.find(observed, "SignalDeadlineExpired"))
+-- Night 5 boundary emits SignalGrace when unsignaled, or RescueWait when signaled early.
+local n5Unsignaled = Clock.new()
+local n5Events = Clock.advance(n5Unsignaled, 5340)
+assert(n5Unsignaled.phase == "SignalGrace" and n5Events[#n5Events] == "SignalGrace")
+local n5Signaled = Clock.new()
+assert(Clock.signal(n5Signaled))
+local n5SignaledEvents = Clock.advance(n5Signaled, 5340)
+assert(n5Signaled.phase == "RescueWait" and n5SignaledEvents[#n5SignaledEvents] == "RescueWait")
 print("Survival clock checks passed")

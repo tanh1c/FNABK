@@ -188,7 +188,7 @@ local function createStudent(parent: Instance, name: string?, position: Vector3?
 	return student
 end
 
-local function ensureLibrarySuspects(map: Folder, mimicMaximumHealth: number)
+local function ensureLibrarySuspects(map: Folder, mimicMaximumHealth: number, includeLibraryMimic: boolean)
 	local library = map:FindFirstChild("Library")
 	if library then
 		assert(library:IsA("Folder"), "Library must be a Folder")
@@ -216,13 +216,15 @@ local function ensureLibrarySuspects(map: Folder, mimicMaximumHealth: number)
 	end
 	studentA:SetAttribute("LibrarySuspectId", "StudentA")
 
-	local mimic = suspectFolder:FindFirstChild("LibraryMimic")
-	if mimic then
-		assert(mimic:IsA("Model"), "LibraryMimic must be a Model")
-	else
-		mimic = createMimic(suspectFolder, mimicMaximumHealth, "LibraryMimic", Vector3.new(15, 2.5, 16))
+	if includeLibraryMimic then
+		local mimic = suspectFolder:FindFirstChild("LibraryMimic")
+		if mimic then
+			assert(mimic:IsA("Model"), "LibraryMimic must be a Model")
+		else
+			mimic = createMimic(suspectFolder, mimicMaximumHealth, "LibraryMimic", Vector3.new(15, 2.5, 16))
+		end
+		mimic:SetAttribute("LibrarySuspectId", "Mimic")
 	end
-	mimic:SetAttribute("LibrarySuspectId", "Mimic")
 
 	local studentB = suspectFolder:FindFirstChild("LibraryStudentB")
 	if studentB then
@@ -488,7 +490,8 @@ local function ensureA3Puzzle(map: Folder)
 	map:SetAttribute("CrateResetBoundsMax", Vector3.new(58, 30, 38))
 end
 
-function GrayboxMap.Build(workspaceRoot: Instance, mimicMaximumHealth: number): (Folder, Model, Model)
+function GrayboxMap.Build(workspaceRoot: Instance, mimicMaximumHealth: number, includeLegacyMissions: boolean?): (Folder, Model, Model)
+	local includeLibraryMimic = includeLegacyMissions ~= false
 	local existing = workspaceRoot:FindFirstChild(MAP_NAME)
 	if existing then
 		assert(existing:GetAttribute("GeneratedByFNABK") == true, MAP_NAME .. " already exists and is not owned by this prototype")
@@ -498,7 +501,7 @@ function GrayboxMap.Build(workspaceRoot: Instance, mimicMaximumHealth: number): 
 		assert(existingStudent and existingStudent:IsA("Model"), "Existing graybox is missing its Student model")
 		assert(existing:IsA("Folder"), MAP_NAME .. " must be a Folder")
 		ensureA3Puzzle(existing)
-		ensureLibrarySuspects(existing, mimicMaximumHealth)
+		ensureLibrarySuspects(existing, mimicMaximumHealth, includeLibraryMimic)
 		ensureB4Generator(existing)
 		ensureGate1(existing)
 		return existing, existingMimic, existingStudent
@@ -529,7 +532,7 @@ function GrayboxMap.Build(workspaceRoot: Instance, mimicMaximumHealth: number): 
 	local mimic = createMimic(map, mimicMaximumHealth)
 	local student = createStudent(map)
 	ensureA3Puzzle(map)
-	ensureLibrarySuspects(map, mimicMaximumHealth)
+	ensureLibrarySuspects(map, mimicMaximumHealth, includeLibraryMimic)
 	ensureB4Generator(map)
 	ensureGate1(map)
 	return map, mimic, student

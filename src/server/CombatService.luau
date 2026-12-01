@@ -161,8 +161,36 @@ local function isPlayerAlive(player: Player): (Model?, Humanoid?, BasePart?)
 	return character, humanoid, root
 end
 
+local FACING_DOT_MIN = 0.25
+
+local function getTargetRoot(target: Model): BasePart?
+	-- Player characters use HumanoidRootPart; NPC models keep using their PrimaryPart.
+	local root = if Players:GetPlayerFromCharacter(target)
+		then (target:FindFirstChild("HumanoidRootPart") or target.PrimaryPart)
+		else target.PrimaryPart
+	if root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+-- Horizontal facing: flatten Y on both vectors so looking up/down never changes the result.
+local function isFacing(playerRoot: BasePart, targetRoot: BasePart): boolean
+	local look = playerRoot.CFrame.LookVector
+	local flatLook = Vector3.new(look.X, 0, look.Z)
+	local offset = targetRoot.Position - playerRoot.Position
+	local flatOffset = Vector3.new(offset.X, 0, offset.Z)
+	if flatLook.Magnitude < 0.01 then
+		return false
+	end
+	if flatOffset.Magnitude < 0.01 then
+		return true -- standing on the target's axis; range and LOS still apply
+	end
+	return flatLook.Unit:Dot(flatOffset.Unit) >= FACING_DOT_MIN
+end
+
 local function hasLineOfSight(character: Model, playerRoot: BasePart, target: Model): boolean
-	local targetRoot = target.PrimaryPart
+	local targetRoot = getTargetRoot(target)
 	if not targetRoot then
 		return false
 	end
@@ -171,8 +199,12 @@ local function hasLineOfSight(character: Model, playerRoot: BasePart, target: Mo
 	local targetPosition = targetRoot.Position + Vector3.new(0, 0.5, 0)
 	local raycastParams = RaycastParams.new()
 	raycastParams.FilterType = Enum.RaycastFilterType.Exclude
-	raycastParams.FilterDescendantsInstances = { character }
+	local excluded: { Instance } = { character }
+	local claimPoints = Workspace:FindFirstChild("FNABKBaseClaimPoints")
+	if claimPoints then table.insert(excluded, claimPoints) end
+	raycastParams.FilterDescendantsInstances = excluded
 	raycastParams.IgnoreWater = true
+	-- Do not set RespectCanCollide: enemy parts have CanCollide=false.
 
 	local result = Workspace:Raycast(origin, targetPosition - origin, raycastParams)
 	return result ~= nil and result.Instance:IsDescendantOf(target)
@@ -373,7 +405,7 @@ function CombatService.Start(map: Folder, mimic: Model, config: CombatConfig, ap
 			return
 		end
 
-		local targetRoot = target.PrimaryPart
+		local targetRoot = getTargetRoot(target)
 		if not targetRoot then
 			respond(player, "Rejected", "Target has no root")
 			return
@@ -381,6 +413,10 @@ function CombatService.Start(map: Folder, mimic: Model, config: CombatConfig, ap
 		local distance = (targetRoot.Position - playerRoot.Position).Magnitude
 		if distance > config.batonRangeStuds then
 			respond(player, "OutOfRange")
+			return
+		end
+		if targetIntent ~= nil and not isFacing(playerRoot, targetRoot) then
+			respond(player, "Miss", "Not facing target")
 			return
 		end
 		if not hasLineOfSight(character, playerRoot, target) then

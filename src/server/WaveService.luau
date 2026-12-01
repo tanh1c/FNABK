@@ -75,6 +75,22 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 	Players.PlayerRemoving:Connect(function(player) machineNoticeAt[player] = nil end)
 	local gallery = ServerStorage:FindFirstChild("FNABK_Marketplace_Roster_Gallery_20261104")
 	local creatureNames = { "Creature 9921746699", "Creature 10699449494", "Creature 137189209569355" }
+	local function activeWaveCount(): number
+		local count = 0
+		for _, enemy in ipairs(folder:GetChildren()) do
+			local s = enemy:GetAttribute("MimicState") or enemy:GetAttribute("EnemyState")
+			if s ~= "Retreat" and s ~= "Defeated" then count += 1 end
+		end
+		return count
+	end
+	local function sightIgnore(character: Instance?, extra: Instance?): { Instance }
+		local list: { Instance } = { folder }
+		if extra then table.insert(list, extra) end
+		if character then table.insert(list, character) end
+		local claims = Workspace:FindFirstChild("FNABKBaseClaimPoints")
+		if claims then table.insert(list, claims) end
+		return list
+	end
 	local function retire(enemy: Model): boolean
 		local key = if enemy:GetAttribute("NPCType") == "Mimic" then "MimicState" else "EnemyState"
 		local state = enemy:GetAttribute(key)
@@ -152,7 +168,7 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 	end)
 	local function startWave(night: number, grace: boolean)
 		stopWarning()
-		if #folder:GetChildren() > 0 then retreat() end
+		if activeWaveCount() > 0 then retreat() end
 		if grace then
 			-- ponytail: show a brief effect for all stragglers until per-player visibility is available.
 			for _, enemy in ipairs(folder:GetChildren()) do
@@ -218,7 +234,7 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 			local spawned = 0
 			local fullSince: number? = nil
 			while generation == wave and spawned < total do
-				if #folder:GetChildren() < cap then
+				if activeWaveCount() < cap then
 					fullSince = nil
 					local angle = (spawned + 1) * 2.4
 					local position = spawnPosition(angle)
@@ -241,7 +257,7 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 						sensor.Name, sensor.Position, sensor.Parent = "SensorMount", Vector3.new(0, 0, -1.1), root
 						local lamp = Instance.new("SpotLight")
 						lamp.Name, lamp.Face, lamp.Angle, lamp.Range = "SensorLamp", Enum.NormalId.Front, 60, 30
-						lamp.Brightness, lamp.Color, lamp.Shadows, lamp.Parent = 1.5, Color3.fromRGB(214, 226, 199), true, sensor
+						lamp.Brightness, lamp.Color, lamp.Shadows, lamp.Parent = 1.5, Color3.fromRGB(214, 226, 199), false, sensor
 					end
 					local robots = gallery and gallery:FindFirstChild("RobotPreviews_20261104")
 					local display = if kind == "Machine" then robots and robots:FindFirstChild("Robot 18978596124") elseif kind == "Mimic" then gallery and gallery:FindFirstChild("Student 1 / R6") else gallery and gallery:FindFirstChild(creatureNames[(spawned - 1) % #creatureNames + 1])
@@ -251,7 +267,7 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 						for _, item in ipairs(visual:GetDescendants()) do
 							if item:IsA("LuaSourceContainer") then item:Destroy()
 							elseif item:IsA("BasePart") then item.Anchored, item.CanCollide, item.CanTouch, item.CanQuery = true, false, false, false
-							elseif item:IsA("Humanoid") then item.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end
+							elseif item:IsA("Humanoid") then item.DisplayDistanceType, item.EvaluateStateMachine = Enum.HumanoidDisplayDistanceType.None, false end
 						end
 						local _, size = visual:GetBoundingBox()
 						if size.Y > 0 then visual:ScaleTo(visual:GetScale() * 4 / size.Y) end
@@ -274,7 +290,7 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 						local lastMoveTick = os.clock()
 						local lastSeen: Vector3? = nil
 						local lastSeenAt = 0
-						local visionSince: { [Player]: number } = {}
+						local visionSince: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
 						local previousTarget: Player? = nil
 						local windupTarget: Player? = nil
 						local windupAt = 0
@@ -301,7 +317,7 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 									local d = (p.Position - root.Position).Magnitude
 									if d < distance then
 										local sight = RaycastParams.new()
-										sight.FilterType, sight.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { folder, character }
+										sight.FilterType, sight.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, sightIgnore(character)
 										local visible = not Workspace:Raycast(root.Position, p.Position - root.Position, sight)
 										if kind == "Machine" then
 											local horizontal = Vector3.new(p.Position.X - root.Position.X, 0, p.Position.Z - root.Position.Z)
@@ -339,7 +355,7 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 							local blocked = false
 							if target and targetRoot and distance < 4 then
 								local params = RaycastParams.new()
-								params.FilterType, params.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { enemy, target.Character }
+								params.FilterType, params.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, sightIgnore(target.Character, enemy)
 								local hit = Workspace:Raycast(root.Position, targetRoot.Position - root.Position, params)
 								blocked = hit ~= nil
 								if not blocked and now >= attackAt then
@@ -407,7 +423,7 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 		local night = event:match("^NightWave:(%d+):%d+$")
 		if night then startWave(tonumber(night) :: number, false)
 		elseif event:match("^Wave:%d+$") then startWave(5, true)
-		elseif event:match("^Retreat:") or event:match("^Day:") then retreat()
+		elseif event:match("^Retreat:") or event:match("^Day:") or event == "RescueWait" or event == "SignalGrace" then retreat()
 		elseif event:match("^WaveCanceled:%d+$") then stopWarning(); notices:FireAllClients("Attack canceled: distress signal sent")
 		elseif event:match("Warning") then warnBase(); notices:FireAllClients("Attack incoming in 30 seconds", "Warning") end
 	end)

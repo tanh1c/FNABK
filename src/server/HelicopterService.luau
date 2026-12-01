@@ -81,16 +81,21 @@ function HelicopterService.Start(campus: Model, phase: StringValue, finish: (boo
 		end
 	end
 	local depart: () -> ()
+	local lastVoteRemoteAt: { [Player]: number } = {}
 	Players.PlayerRemoving:Connect(function(player)
 		if members[player.UserId] then members[player.UserId].player = nil end
 		if aboard[player] then cancelVote() end
 		aboard[player] = nil
 		pending[player.UserId] = nil
 		warned[player] = nil
+		lastVoteRemoteAt[player] = nil
 		player:SetAttribute("FNABKAboard", false)
 		broadcast()
 	end)
 	remote.OnServerEvent:Connect(function(player, action, choice)
+		local clock = os.clock()
+		if clock - (lastVoteRemoteAt[player] or -math.huge) < 0.2 then return end
+		lastVoteRemoteAt[player] = clock
 		if phase.Value == "Boarding" and not departed then updateRoster() end
 		local character = player.Character
 		if phase.Value ~= "Boarding" or departed or not aboard[player] or player:GetAttribute("FNABKDowned") == true
@@ -106,7 +111,16 @@ function HelicopterService.Start(campus: Model, phase: StringValue, finish: (boo
 			vote = { expires = os.clock() + 10, votes = { [player] = true } }
 			local count = 0
 			for _, present in pairs(aboard) do if present then count += 1 end end
-			if count == 1 then depart(); return end
+			-- Depart at once only when nobody alive is left outside; otherwise the 10s vote decides.
+			local aliveOutside = 0
+			for _, member in pairs(members) do
+				local p = member.player
+				if p and not aboard[p] and p:GetAttribute("FNABKEliminated") ~= true
+					and not (p.Character and p.Character:GetAttribute("FNABKEliminated") == true) then
+					aliveOutside += 1
+				end
+			end
+			if count >= 1 and aliveOutside == 0 then depart(); return end
 			remote:FireAllClients("Started", 10)
 		elseif action == "Vote" and vote and os.clock() < vote.expires and (choice == true or choice == false or choice == "withdraw") then
 			vote.votes[player] = if choice == "withdraw" then nil else choice
@@ -163,7 +177,7 @@ function HelicopterService.Start(campus: Model, phase: StringValue, finish: (boo
 				updateRoster()
 			end
 			if vote and os.clock() >= vote.expires then cancelVote() end
-			task.wait(0.1)
+			task.wait(if phase.Value ~= "Boarding" then 0.5 else 0.1)
 		end
 	end)
 	depart = function()
@@ -190,6 +204,7 @@ function HelicopterService.Start(campus: Model, phase: StringValue, finish: (boo
 		results:SetAttribute("GroupRescued", rescued)
 		results.Parent = ReplicatedStorage:WaitForChild("FNABKRoundState")
 		if craft then craft:Destroy(); craft = nil end
+		if zone then zone:Destroy(); zone = nil end
 		finish(rescued)
 	end
 	local function isAboard(player: Player): boolean
