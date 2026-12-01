@@ -36,6 +36,7 @@ panel.Position = UDim2.fromScale(0.5, 0.5)
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Visible = false
 UITheme.stylePanel(panel, UITheme.Colors.Surface)
+UITheme.addCornerBrackets(panel, UITheme.Colors.Accent, 9)
 panel.Parent = gui
 
 local title = Instance.new("TextLabel")
@@ -65,6 +66,7 @@ storagePanel.Position = UDim2.new(0.5, 185, 0.5, 0)
 storagePanel.AnchorPoint = Vector2.new(0.5, 0.5)
 storagePanel.Visible = false
 UITheme.stylePanel(storagePanel, UITheme.Colors.SurfaceAlt)
+UITheme.addCornerBrackets(storagePanel, UITheme.Colors.Accent, 9)
 storagePanel.Parent = gui
 
 local storageTitle = Instance.new("TextLabel")
@@ -329,7 +331,13 @@ needsFrame.AnchorPoint = Vector2.new(0, 1)
 UITheme.stylePanel(needsFrame, UITheme.Colors.Surface, 3)
 needsFrame.Parent = gui
 
-local function createNeedSubBar(name: string, pos: UDim2, size: UDim2): (Frame, TextLabel)
+local function createNeedSubBar(
+	name: string,
+	pos: UDim2,
+	size: UDim2,
+	iconKind: string,
+	iconColor: Color3
+): (Frame, TextLabel)
 	local bar = Instance.new("Frame")
 	bar.Name = name
 	bar.Position = pos
@@ -353,9 +361,15 @@ local function createNeedSubBar(name: string, pos: UDim2, size: UDim2): (Frame, 
 	fillCorner.Parent = fill
 	fill.Parent = bar
 
+	local icon = UITheme.createIcon(bar, iconKind, 12, iconColor)
+	icon.AnchorPoint = Vector2.new(0, 0.5)
+	icon.Position = UDim2.new(0, 5, 0.5, 0)
+	icon.ZIndex = 3
+
 	local label = Instance.new("TextLabel")
 	label.Name = "Label"
-	label.Size = UDim2.fromScale(1, 1)
+	label.Position = UDim2.fromOffset(20, 0)
+	label.Size = UDim2.new(1, -22, 1, 0)
 	label.BackgroundTransparency = 1
 	label.ZIndex = 2
 	UITheme.styleText(label, 12, UITheme.Colors.TextPrimary)
@@ -364,8 +378,20 @@ local function createNeedSubBar(name: string, pos: UDim2, size: UDim2): (Frame, 
 	return fill, label
 end
 
-local foodFill, foodLabel = createNeedSubBar("FoodBar", UDim2.fromScale(0, 0), UDim2.new(0.5, -2, 1, 0))
-local waterFill, waterLabel = createNeedSubBar("WaterBar", UDim2.new(0.5, 2, 0, 0), UDim2.new(0.5, -2, 1, 0))
+local foodFill, foodLabel = createNeedSubBar(
+	"FoodBar",
+	UDim2.fromScale(0, 0),
+	UDim2.new(0.5, -2, 1, 0),
+	"Food",
+	UITheme.Colors.FoodGreen
+)
+local waterFill, waterLabel = createNeedSubBar(
+	"WaterBar",
+	UDim2.new(0.5, 2, 0, 0),
+	UDim2.new(0.5, -2, 1, 0),
+	"Drop",
+	UITheme.Colors.WaterBlue
+)
 
 local FOOD_NORMAL_COLOR = Color3.fromRGB(94, 158, 110)
 local FOOD_LOW_COLOR = Color3.fromRGB(198, 149, 75)

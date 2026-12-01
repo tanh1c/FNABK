@@ -2,6 +2,7 @@
 -- AC-01/AC-04/AC-05/AC-07/AC-08 client slice: send intent and render server-owned feedback.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -131,11 +132,13 @@ local function addReticleBar(parent: Instance, size: UDim2, pos: UDim2, rotation
 	return bar
 end
 
-addReticleBar(crosshair, UDim2.fromOffset(2, 6), UDim2.new(0.5, 0, 0.5, -8))
-addReticleBar(crosshair, UDim2.fromOffset(2, 6), UDim2.new(0.5, 0, 0.5, 8))
-addReticleBar(crosshair, UDim2.fromOffset(6, 2), UDim2.new(0.5, -8, 0.5, 0))
-addReticleBar(crosshair, UDim2.fromOffset(6, 2), UDim2.new(0.5, 8, 0.5, 0))
+local topBar = addReticleBar(crosshair, UDim2.fromOffset(2, 6), UDim2.new(0.5, 0, 0.5, -8))
+local bottomBar = addReticleBar(crosshair, UDim2.fromOffset(2, 6), UDim2.new(0.5, 0, 0.5, 8))
+local leftBar = addReticleBar(crosshair, UDim2.fromOffset(6, 2), UDim2.new(0.5, -8, 0.5, 0))
+local rightBar = addReticleBar(crosshair, UDim2.fromOffset(6, 2), UDim2.new(0.5, 8, 0.5, 0))
 addReticleBar(crosshair, UDim2.fromOffset(2, 2), UDim2.fromScale(0.5, 0.5), 0, UITheme.Colors.Accent)
+local crosshairKick = 0
+local currentSpread = 7
 
 local hitmarker = Instance.new("Frame")
 hitmarker.Name = "Hitmarker"
@@ -232,6 +235,135 @@ local function pulseDamageVignette()
 	end)
 end
 
+-- Directional damage indicator ring (160x160 centered, rotated toward nearest threat).
+local damageRing = Instance.new("Frame")
+damageRing.Name = "DamageIndicatorRing"
+damageRing.AnchorPoint = Vector2.new(0.5, 0.5)
+damageRing.Position = UDim2.fromScale(0.5, 0.5)
+damageRing.Size = UDim2.fromOffset(160, 160)
+damageRing.BackgroundTransparency = 1
+damageRing.ZIndex = 4
+damageRing.Visible = false
+damageRing.Parent = feedbackGui
+
+local chevronLeft = Instance.new("Frame")
+chevronLeft.Name = "ChevronLeft"
+chevronLeft.AnchorPoint = Vector2.new(0.5, 0.5)
+chevronLeft.Position = UDim2.new(0.5, -5, 0, 6)
+chevronLeft.Size = UDim2.fromOffset(14, 3)
+chevronLeft.Rotation = -35
+chevronLeft.BackgroundColor3 = UITheme.Colors.Danger
+chevronLeft.BorderSizePixel = 0
+chevronLeft.ZIndex = 4
+chevronLeft.Parent = damageRing
+
+local chevronRight = Instance.new("Frame")
+chevronRight.Name = "ChevronRight"
+chevronRight.AnchorPoint = Vector2.new(0.5, 0.5)
+chevronRight.Position = UDim2.new(0.5, 5, 0, 6)
+chevronRight.Size = UDim2.fromOffset(14, 3)
+chevronRight.Rotation = 35
+chevronRight.BackgroundColor3 = UITheme.Colors.Danger
+chevronRight.BorderSizePixel = 0
+chevronRight.ZIndex = 4
+chevronRight.Parent = damageRing
+
+local function getModelPosition(model: Model): Vector3?
+	local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root.Position
+	end
+	local anyPart = model:FindFirstChildWhichIsA("BasePart")
+	return if anyPart then anyPart.Position else nil
+end
+
+local function findNearestHostilePosition(origin: Vector3): Vector3?
+	local bestPos: Vector3? = nil
+	local bestDistSq = 50 * 50
+	local function considerModel(model: Model)
+		local pos = getModelPosition(model)
+		if not pos then
+			return
+		end
+		local delta = pos - origin
+		local distSq = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
+		if distSq <= bestDistSq then
+			bestDistSq = distSq
+			bestPos = pos
+		end
+	end
+
+	local graybox = Workspace:FindFirstChild("FNABKGraybox")
+	if graybox then
+		for _, childName in ipairs({ "WaveAttackers", "Mimic", "ListeningCreature", "PatrolMachine" }) do
+			local target = graybox:FindFirstChild(childName)
+			if target then
+				if target:IsA("Model") then
+					considerModel(target)
+				else
+					for _, desc in ipairs(target:GetChildren()) do
+						if desc:IsA("Model") then
+							considerModel(desc)
+						end
+					end
+				end
+			end
+		end
+	end
+	local topCreature = Workspace:FindFirstChild("ListeningCreature")
+	if topCreature and topCreature:IsA("Model") then
+		considerModel(topCreature)
+	end
+	return bestPos
+end
+
+local damageRingVersion = 0
+local function showDamageIndicator()
+	local character = localPlayer.Character
+	local camera = Workspace.CurrentCamera
+	if not character or not camera then
+		return
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	local threatPos = findNearestHostilePosition(root.Position)
+	if not threatPos then
+		return
+	end
+	local look = camera.CFrame.LookVector
+	local flatLook = Vector3.new(look.X, 0, look.Z)
+	local flatThreat = Vector3.new(threatPos.X - root.Position.X, 0, threatPos.Z - root.Position.Z)
+	if flatLook.Magnitude < 1e-4 or flatThreat.Magnitude < 1e-4 then
+		return
+	end
+	local camForward = flatLook.Unit
+	local camRight = Vector3.new(-camForward.Z, 0, camForward.X)
+	local toThreat = flatThreat.Unit
+	local angle = math.atan2(camRight:Dot(toThreat), camForward:Dot(toThreat))
+
+	damageRingVersion += 1
+	local version = damageRingVersion
+	local reduced = localPlayer:GetAttribute("FNABKReducedFlash") == true
+	local startTransp = if reduced then 0.6 else 0.1
+	damageRing.Rotation = math.deg(angle)
+	damageRing.Visible = true
+	for _, chev in ipairs({ chevronLeft, chevronRight }) do
+		chev.BackgroundTransparency = startTransp
+		TweenService:Create(
+			chev,
+			TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ BackgroundTransparency = 1 }
+		):Play()
+	end
+	task.delay(0.87, function()
+		if damageRingVersion == version and damageRing.Parent then
+			damageRing.Visible = false
+		end
+	end)
+end
+
 -- Round HUD + Top-Right status stack + Bottom-Left vitals stack + Controls Help overlay.
 local roundState = ReplicatedStorage:WaitForChild("FNABKRoundState")
 local roundStatus = roundState:WaitForChild("RoundStatus") :: StringValue
@@ -249,6 +381,14 @@ local roundHud = UITheme.createLabel(
 	Vector2.new(0.5, 0),
 	18
 )
+UITheme.addCornerBrackets(roundHud, UITheme.Colors.AccentGlow, 8)
+local phaseSunIcon = UITheme.createIcon(roundHud, "Sun", 16, UITheme.Colors.AccentGlow)
+phaseSunIcon.AnchorPoint = Vector2.new(0, 0.5)
+phaseSunIcon.Position = UDim2.new(0, 8, 0.5, 0)
+local phaseMoonIcon = UITheme.createIcon(roundHud, "Moon", 16, UITheme.Colors.Danger)
+phaseMoonIcon.AnchorPoint = Vector2.new(0, 0.5)
+phaseMoonIcon.Position = UDim2.new(0, 8, 0.5, 0)
+phaseMoonIcon.Visible = false
 local phaseProgressTrack = Instance.new("Frame")
 phaseProgressTrack.Name = "PhaseProgressTrack"
 phaseProgressTrack.AnchorPoint = Vector2.new(0, 1)
@@ -448,7 +588,7 @@ controlsClose.Activated:Connect(function()
 end)
 
 -- Bottom-Left vitals stack (X=0, 12, Anchor (0, 1)): HealthStatus -> StaminaStatus -> NeedsLabel (InventoryHud)
-local function createBarHud(name: string, size: UDim2, pos: UDim2, fillColor: Color3): (Frame, Frame, TextLabel)
+local function createBarHud(name: string, size: UDim2, pos: UDim2, fillColor: Color3, iconKind: string): (Frame, Frame, TextLabel)
 	local container = Instance.new("Frame")
 	container.Name = name
 	container.AnchorPoint = Vector2.new(0, 1)
@@ -464,36 +604,94 @@ local function createBarHud(name: string, size: UDim2, pos: UDim2, fillColor: Co
 	fill.BackgroundColor3 = fillColor
 	fill.BackgroundTransparency = 0.45
 	fill.BorderSizePixel = 0
+	fill.ZIndex = 2
 	local fillCorner = Instance.new("UICorner")
 	fillCorner.CornerRadius = UDim.new(0, 7)
 	fillCorner.Parent = fill
 	fill.Parent = container
 
+	local icon = UITheme.createIcon(container, iconKind, 14, UITheme.Colors.TextPrimary)
+	icon.AnchorPoint = Vector2.new(0, 0.5)
+	icon.Position = UDim2.new(0, 6, 0.5, 0)
+	icon.ZIndex = 4
+
 	local text = Instance.new("TextLabel")
 	text.Name = "Label"
-	text.Size = UDim2.new(1, -12, 1, 0)
-	text.Position = UDim2.fromOffset(6, 0)
+	text.Size = UDim2.new(1, -28, 1, 0)
+	text.Position = UDim2.fromOffset(24, 0)
 	text.BackgroundTransparency = 1
-	text.ZIndex = 2
+	text.ZIndex = 4
 	UITheme.styleText(text, 14, UITheme.Colors.TextPrimary)
 	text.Parent = container
 	return container, fill, text
 end
 
-local _, healthFill, healthLabel = createBarHud(
+local healthPanel, healthFill, healthLabel = createBarHud(
 	"HealthStatus",
 	UDim2.fromOffset(230, 32),
 	UDim2.new(0, 12, 1, -16),
-	UITheme.Colors.Accent
+	UITheme.Colors.Accent,
+	"Medkit"
 )
+local healthStroke = healthPanel:FindFirstChild("PanelStroke") :: UIStroke?
+
+local healthLagFill = Instance.new("Frame")
+healthLagFill.Name = "LagFill"
+healthLagFill.Size = UDim2.fromScale(1, 1)
+healthLagFill.BackgroundColor3 = Color3.fromRGB(245, 240, 230)
+healthLagFill.BackgroundTransparency = 0.35
+healthLagFill.BorderSizePixel = 0
+healthLagFill.ZIndex = 1
+local lagCorner = Instance.new("UICorner")
+lagCorner.CornerRadius = UDim.new(0, 7)
+lagCorner.Parent = healthLagFill
+healthLagFill.Parent = healthPanel
+
+for seg = 1, 4 do
+	local divider = Instance.new("Frame")
+	divider.Name = "Segment_" .. tostring(seg)
+	divider.Position = UDim2.fromScale(seg * 0.2, 0)
+	divider.Size = UDim2.new(0, 1, 1, 0)
+	divider.BackgroundColor3 = UITheme.Colors.SurfaceDeep
+	divider.BackgroundTransparency = 0.72
+	divider.BorderSizePixel = 0
+	divider.ZIndex = 3
+	divider.Parent = healthPanel
+end
+
 local _, staminaFill, staminaLabel = createBarHud(
 	"StaminaStatus",
 	UDim2.fromOffset(230, 28),
 	UDim2.new(0, 12, 1, -54),
-	UITheme.Colors.Accent
+	UITheme.Colors.Accent,
+	"Bolt"
 )
 
 local activeHumanoid: Humanoid? = nil
+local lastHealthRatio = 1
+local healthLagTween: Tween? = nil
+local lowHealthPulseActive = false
+
+local function updateHealthLag(targetRatio: number)
+	if healthLagTween then
+		healthLagTween:Cancel()
+		healthLagTween = nil
+	end
+	if targetRatio < lastHealthRatio - 0.005 then
+		healthLagTween = TweenService:Create(
+			healthLagFill,
+			TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Size = UDim2.fromScale(targetRatio, 1) }
+		)
+		if healthLagTween then
+			healthLagTween:Play()
+		end
+	else
+		healthLagFill.Size = UDim2.fromScale(targetRatio, 1)
+	end
+	lastHealthRatio = targetRatio
+end
+
 local function refreshHealthHud()
 	local downed = localPlayer:GetAttribute("FNABKDowned") == true
 	local eliminated = localPlayer:GetAttribute("FNABKEliminated") == true
@@ -508,11 +706,16 @@ local function refreshHealthHud()
 		healthFill.BackgroundColor3 = UITheme.Colors.Danger
 		healthLabel.Text = "ELIMINATED  |  0 LIVES"
 		healthLabel.TextColor3 = UITheme.Colors.Danger
+		updateHealthLag(0)
+		lowHealthPulseActive = false
 	elseif downed then
-		healthFill.Size = UDim2.fromScale(math.max(0.08, ratio), 1)
+		local downedRatio = math.max(0.08, ratio)
+		healthFill.Size = UDim2.fromScale(downedRatio, 1)
 		healthFill.BackgroundColor3 = UITheme.Colors.Warning
 		healthLabel.Text = string.format("DOWNED  |  LIVES %d", respawns)
 		healthLabel.TextColor3 = UITheme.Colors.Warning
+		updateHealthLag(downedRatio)
+		lowHealthPulseActive = false
 	else
 		healthFill.Size = UDim2.fromScale(ratio, 1)
 		healthFill.BackgroundColor3 = if ratio > 0.5
@@ -521,6 +724,12 @@ local function refreshHealthHud()
 			else UITheme.Colors.Danger
 		healthLabel.Text = string.format("HP %d/%d  |  LIVES %d", hp, maxHp, respawns)
 		healthLabel.TextColor3 = if ratio <= 0.25 then UITheme.Colors.Danger else UITheme.Colors.TextPrimary
+		updateHealthLag(ratio)
+		lowHealthPulseActive = hp > 0 and hp <= 30
+	end
+	if not lowHealthPulseActive and healthStroke then
+		healthStroke.Color = UITheme.Colors.Accent
+		healthStroke.Transparency = 0.55
 	end
 end
 
@@ -586,6 +795,10 @@ local function refreshRoundHud()
 		else UITheme.Colors.Accent
 	phaseProgressFill.Size = UDim2.fromScale(phaseRatio, 1)
 	phaseProgressFill.BackgroundColor3 = phaseColor
+	UITheme.setBracketColor(roundHud, phaseColor)
+	local isNightPhase = phase == "Night" or phase == "SignalGrace"
+	phaseSunIcon.Visible = not isNightPhase
+	phaseMoonIcon.Visible = isNightPhase
 
 	local timeText = string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60)
 	local function complete(name: string): boolean
@@ -706,6 +919,7 @@ local function watchOwnCharacter(character: Model)
 		table.insert(characterConnections, humanoid.HealthChanged:Connect(function(newHealth: number)
 			if newHealth < lastHealth - 0.1 then
 				pulseDamageVignette()
+				showDamageIndicator()
 			end
 			lastHealth = newHealth
 			refreshHealthHud()
@@ -785,6 +999,9 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	if input.KeyCode == Enum.KeyCode.F1 then
 		toggleControlsOverlay()
 	elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+		if hasEquippedWeapon(localPlayer.Character) then
+			crosshairKick = math.min(crosshairKick + 5, 9)
+		end
 		if equippedBaton() then
 			-- This is only target intent. The server rechecks target, range, LOS and cooldown.
 			attackRequest:FireServer(getAimedNpc(true))
@@ -875,5 +1092,36 @@ for name in pairs(optionalRemotes) do
 	end
 end
 remotes.ChildAdded:Connect(tryBindOptionalRemote)
+
+RunService.RenderStepped:Connect(function(dt: number)
+	if crosshair.Visible then
+		crosshairKick = math.max(0, crosshairKick - dt * 28)
+		local crouching = localPlayer:GetAttribute("FNABKCrouching") == true
+		local baseSpread = if crouching then 5 else 7
+		local velSpread = 0
+		local character = localPlayer.Character
+		local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		if root and root:IsA("BasePart") then
+			local v = root.AssemblyLinearVelocity
+			local horizSpeed = math.sqrt(v.X * v.X + v.Z * v.Z)
+			velSpread = math.clamp(horizSpeed / 24, 0, 1) * 7
+		end
+		local targetSpread = math.clamp(baseSpread + velSpread + crosshairKick, 5, 16)
+		local alpha = math.clamp(dt * 18, 0, 1)
+		currentSpread = currentSpread + (targetSpread - currentSpread) * alpha
+		local px = math.round(currentSpread)
+		topBar.Position = UDim2.new(0.5, 0, 0.5, -px)
+		bottomBar.Position = UDim2.new(0.5, 0, 0.5, px)
+		leftBar.Position = UDim2.new(0.5, -px, 0.5, 0)
+		rightBar.Position = UDim2.new(0.5, px, 0.5, 0)
+	end
+
+	if healthStroke then
+		if lowHealthPulseActive and localPlayer:GetAttribute("FNABKReducedFlash") ~= true then
+			healthStroke.Color = UITheme.Colors.Danger
+			healthStroke.Transparency = 0.15 + 0.35 * (0.5 + 0.5 * math.sin(os.clock() * 5))
+		end
+	end
+end)
 
 print("[FNABK] Round HUD, vitals, crosshair, controls help, Baton, UV, Scanner ready")

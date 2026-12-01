@@ -76,6 +76,7 @@ strip.Position = UDim2.new(0.5, 0, 1, -12)
 strip.Size = UDim2.fromOffset(0, 46)
 strip.AutomaticSize = Enum.AutomaticSize.X
 UITheme.stylePanel(strip, UITheme.Colors.Surface, 3)
+UITheme.addCornerBrackets(strip, UITheme.Colors.Accent, 8)
 local stripPad = strip:FindFirstChild("PanelPadding") :: UIPadding?
 if stripPad then
 	stripPad.PaddingLeft = UDim.new(0, 6)
@@ -97,9 +98,20 @@ type TileRefs = {
 	fill: Frame,
 	header: TextLabel,
 	status: TextLabel,
+	activeBar: Frame,
+	batonIcon: Frame?,
+	gunIcon: Frame?,
 }
 
-local function createTile(name: string, order: number, width: number, headerText: string, clickable: boolean): TileRefs
+local function createTile(
+	name: string,
+	order: number,
+	width: number,
+	headerText: string,
+	clickable: boolean,
+	iconKind: string?,
+	iconColor: Color3?
+): TileRefs
 	local frame: Frame | TextButton
 	if clickable then
 		local button = Instance.new("TextButton")
@@ -129,10 +141,16 @@ local function createTile(name: string, order: number, width: number, headerText
 	fill.ZIndex = 1
 	fill.Parent = frame
 
+	if iconKind then
+		local icon = UITheme.createIcon(frame, iconKind, 12, iconColor or UITheme.Colors.TextPrimary)
+		icon.Position = UDim2.fromOffset(4, 2)
+		icon.ZIndex = 2
+	end
+
 	local header = Instance.new("TextLabel")
 	header.Name = "Header"
-	header.Position = UDim2.fromOffset(3, 2)
-	header.Size = UDim2.new(1, -6, 0, 13)
+	header.Position = UDim2.fromOffset(18, 2)
+	header.Size = UDim2.new(1, -21, 0, 13)
 	header.BackgroundTransparency = 1
 	header.Text = headerText
 	header.ZIndex = 2
@@ -149,6 +167,17 @@ local function createTile(name: string, order: number, width: number, headerText
 	UITheme.styleText(status, 12, UITheme.Colors.TextPrimary)
 	status.Parent = frame
 
+	local activeBar = Instance.new("Frame")
+	activeBar.Name = "ActiveBar"
+	activeBar.AnchorPoint = Vector2.new(0, 1)
+	activeBar.Position = UDim2.fromScale(0, 1)
+	activeBar.Size = UDim2.new(1, 0, 0, 2)
+	activeBar.BackgroundColor3 = UITheme.Colors.AccentGlow
+	activeBar.BorderSizePixel = 0
+	activeBar.ZIndex = 3
+	activeBar.Visible = false
+	activeBar.Parent = frame
+
 	local stroke = frame:FindFirstChild("PanelStroke") :: UIStroke
 	return {
 		frame = frame,
@@ -156,6 +185,9 @@ local function createTile(name: string, order: number, width: number, headerText
 		fill = fill,
 		header = header,
 		status = status,
+		activeBar = activeBar,
+		batonIcon = nil,
+		gunIcon = nil,
 	}
 end
 
@@ -185,6 +217,18 @@ end
 
 for i = 1, MAX_WEAPON_SLOTS do
 	local tile = createTile("WeaponSlot_" .. tostring(i), i, 78, string.format("[%d]", i), true)
+	local batonIcon = UITheme.createIcon(tile.frame, "Baton", 12, UITheme.Colors.TextPrimary)
+	batonIcon.Position = UDim2.fromOffset(4, 2)
+	batonIcon.ZIndex = 2
+	batonIcon.Visible = false
+	tile.batonIcon = batonIcon
+
+	local gunIcon = UITheme.createIcon(tile.frame, "Gun", 12, UITheme.Colors.TextPrimary)
+	gunIcon.Position = UDim2.fromOffset(4, 2)
+	gunIcon.ZIndex = 2
+	gunIcon.Visible = false
+	tile.gunIcon = gunIcon
+
 	tile.frame.Visible = false
 	if tile.frame:IsA("TextButton") then
 		tile.frame.Activated:Connect(function()
@@ -203,9 +247,9 @@ divider.BackgroundTransparency = 0.65
 divider.BorderSizePixel = 0
 divider.Parent = strip
 
-local uvTile = createTile("UVTile", 11, 82, "UV [F]", false)
-local scanTile = createTile("ScanTile", 12, 82, "SCAN [Q]", false)
-local medkitTile = createTile("MedkitTile", 13, 86, "[H]", true)
+local uvTile = createTile("UVTile", 11, 82, "UV [F]", false, "UV", UITheme.Colors.UVViolet)
+local scanTile = createTile("ScanTile", 12, 82, "SCAN [Q]", false, "Radar", UITheme.Colors.WaterBlue)
+local medkitTile = createTile("MedkitTile", 13, 86, "[H]", true, "Medkit", UITheme.Colors.AccentGlow)
 
 -- Collect and sort player weapon tools deterministically.
 local function refreshHotbar()
@@ -249,6 +293,14 @@ local function refreshHotbar()
 			local isEquipped = character ~= nil and tool.Parent == character
 			tile.frame.Visible = true
 			tile.status.Text = TOOL_LABELS[tool.Name] or string.upper(tool.Name)
+			local isBaton = tool.Name == "Baton"
+			if tile.batonIcon then
+				tile.batonIcon.Visible = isBaton
+			end
+			if tile.gunIcon then
+				tile.gunIcon.Visible = not isBaton
+			end
+			tile.activeBar.Visible = isEquipped
 			if isEquipped then
 				tile.frame.BackgroundColor3 = UITheme.Colors.Accent
 				tile.frame:SetAttribute("UIThemeBaseColor", UITheme.Colors.Accent)

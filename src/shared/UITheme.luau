@@ -8,13 +8,18 @@ local Workspace = game:GetService("Workspace")
 local UITheme = {}
 
 UITheme.Colors = {
-	Surface = Color3.fromRGB(19, 36, 55),
-	SurfaceAlt = Color3.fromRGB(26, 44, 64),
-	Accent = Color3.fromRGB(29, 144, 127),
+	SurfaceDeep = Color3.fromRGB(11, 22, 34),
+	Surface = Color3.fromRGB(17, 32, 48),
+	SurfaceAlt = Color3.fromRGB(25, 44, 65),
+	Accent = Color3.fromRGB(34, 193, 168),
+	AccentGlow = Color3.fromRGB(96, 232, 208),
+	UVViolet = Color3.fromRGB(165, 108, 255),
+	WaterBlue = Color3.fromRGB(72, 178, 226),
+	FoodGreen = Color3.fromRGB(94, 184, 118),
 	TextPrimary = Color3.fromRGB(241, 245, 247),
-	TextMuted = Color3.fromRGB(220, 239, 234),
-	Warning = Color3.fromRGB(198, 149, 75),
-	Danger = Color3.fromRGB(196, 78, 70),
+	TextMuted = Color3.fromRGB(198, 222, 218),
+	Warning = Color3.fromRGB(224, 164, 72),
+	Danger = Color3.fromRGB(220, 74, 72),
 }
 
 UITheme.Font = Enum.Font.GothamBold
@@ -114,7 +119,8 @@ end
 
 -- Rounded dark panel with a thin accent outline. `padding` (px) adds a UIPadding.
 function UITheme.stylePanel(object: GuiObject, color: Color3?, padding: number?)
-	object.BackgroundColor3 = color or UITheme.Colors.Surface
+	local base = color or UITheme.Colors.Surface
+	object.BackgroundColor3 = base
 	object.BackgroundTransparency = UITheme.PanelTransparency
 	object.BorderSizePixel = 0
 	local corner = ensureChild(object, "UICorner", "PanelCorner") :: UICorner
@@ -124,6 +130,19 @@ function UITheme.stylePanel(object: GuiObject, color: Color3?, padding: number?)
 	stroke.Transparency = 0.55
 	stroke.Thickness = 1
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	if object:IsA("TextLabel") or object:IsA("TextButton") then
+		local oldGradient = object:FindFirstChild("PanelGradient")
+		if oldGradient then
+			oldGradient:Destroy()
+		end
+	else
+		local gradient = ensureChild(object, "UIGradient", "PanelGradient") :: UIGradient
+		gradient.Rotation = 90
+		gradient.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, base:Lerp(Color3.new(1, 1, 1), 0.06)),
+			ColorSequenceKeypoint.new(1, base:Lerp(Color3.new(0, 0, 0), 0.14)),
+		})
+	end
 	if padding and padding > 0 then
 		local pad = ensureChild(object, "UIPadding", "PanelPadding") :: UIPadding
 		pad.PaddingLeft = UDim.new(0, padding)
@@ -131,6 +150,155 @@ function UITheme.stylePanel(object: GuiObject, color: Color3?, padding: number?)
 		pad.PaddingTop = UDim.new(0, padding)
 		pad.PaddingBottom = UDim.new(0, padding)
 	end
+end
+
+-- Creates 4 L-shaped corner brackets inside a "CornerBrackets" folder on `frame`.
+function UITheme.addCornerBrackets(frame: GuiObject, color: Color3?, length: number?): Folder
+	local existing = frame:FindFirstChild("CornerBrackets")
+	if existing then
+		existing:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "CornerBrackets"
+	folder.Parent = frame
+
+	local bracketColor = color or UITheme.Colors.Accent
+	local len = length or 9
+
+	local specs: { { anchor: Vector2, pos: UDim2, size: UDim2 } } = {
+		{ anchor = Vector2.new(0, 0), pos = UDim2.fromOffset(0, 0), size = UDim2.fromOffset(len, 2) },
+		{ anchor = Vector2.new(0, 0), pos = UDim2.fromOffset(0, 0), size = UDim2.fromOffset(2, len) },
+		{ anchor = Vector2.new(1, 0), pos = UDim2.fromScale(1, 0), size = UDim2.fromOffset(len, 2) },
+		{ anchor = Vector2.new(1, 0), pos = UDim2.fromScale(1, 0), size = UDim2.fromOffset(2, len) },
+		{ anchor = Vector2.new(0, 1), pos = UDim2.fromScale(0, 1), size = UDim2.fromOffset(len, 2) },
+		{ anchor = Vector2.new(0, 1), pos = UDim2.fromScale(0, 1), size = UDim2.fromOffset(2, len) },
+		{ anchor = Vector2.new(1, 1), pos = UDim2.fromScale(1, 1), size = UDim2.fromOffset(len, 2) },
+		{ anchor = Vector2.new(1, 1), pos = UDim2.fromScale(1, 1), size = UDim2.fromOffset(2, len) },
+	}
+	for index, spec in ipairs(specs) do
+		local bar = Instance.new("Frame")
+		bar.Name = "Bracket_" .. tostring(index)
+		bar.AnchorPoint = spec.anchor
+		bar.Position = spec.pos
+		bar.Size = spec.size
+		bar.BackgroundColor3 = bracketColor
+		bar.BorderSizePixel = 0
+		bar.ZIndex = 6
+		bar.Parent = folder
+	end
+	return folder
+end
+
+-- Updates the color of all corner brackets created by `addCornerBrackets`.
+function UITheme.setBracketColor(frame: GuiObject, color: Color3)
+	local folder = frame:FindFirstChild("CornerBrackets")
+	if not folder then
+		return
+	end
+	for _, child in ipairs(folder:GetChildren()) do
+		if child:IsA("Frame") then
+			child.BackgroundColor3 = color
+		end
+	end
+end
+
+local function addIconPart(
+	root: Frame,
+	pos: UDim2,
+	sz: UDim2,
+	col: Color3,
+	round: boolean?,
+	rot: number?,
+	transp: number?
+): Frame
+	local part = Instance.new("Frame")
+	part.Position = pos
+	part.Size = sz
+	part.BackgroundColor3 = col
+	part.BackgroundTransparency = transp or 0
+	part.BorderSizePixel = 0
+	part.Rotation = rot or 0
+	part.ZIndex = root.ZIndex
+	if round then
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = part
+	end
+	part.Parent = root
+	return part
+end
+
+-- Creates a 100% native Frame/UICorner geometric icon without external assets.
+function UITheme.createIcon(parent: Instance, kind: string, size: number, color: Color3?): Frame
+	local root = Instance.new("Frame")
+	root.Name = "Icon_" .. kind
+	root.Size = UDim2.fromOffset(size, size)
+	root.BackgroundTransparency = 1
+	root.BorderSizePixel = 0
+	if parent:IsA("GuiObject") then
+		root.ZIndex = parent.ZIndex + 1
+	else
+		root.ZIndex = 3
+	end
+	root.Parent = parent
+
+	local col = color or UITheme.Colors.TextPrimary
+	if kind == "Medkit" then
+		addIconPart(root, UDim2.fromScale(0.14, 0.38), UDim2.fromScale(0.72, 0.24), col)
+		addIconPart(root, UDim2.fromScale(0.38, 0.14), UDim2.fromScale(0.24, 0.72), col)
+	elseif kind == "Bolt" then
+		addIconPart(root, UDim2.fromScale(0.36, 0.08), UDim2.fromScale(0.26, 0.44), col, false, 20)
+		addIconPart(root, UDim2.fromScale(0.24, 0.42), UDim2.fromScale(0.52, 0.16), col)
+		addIconPart(root, UDim2.fromScale(0.38, 0.48), UDim2.fromScale(0.26, 0.44), col, false, 20)
+	elseif kind == "Food" then
+		addIconPart(root, UDim2.fromScale(0.14, 0.28), UDim2.fromScale(0.72, 0.56), col, true)
+		addIconPart(root, UDim2.fromScale(0.42, 0.10), UDim2.fromScale(0.22, 0.22), col, true, 25)
+	elseif kind == "Drop" then
+		addIconPart(root, UDim2.fromScale(0.20, 0.34), UDim2.fromScale(0.60, 0.56), col, true)
+		addIconPart(root, UDim2.fromScale(0.31, 0.14), UDim2.fromScale(0.38, 0.38), col, false, 45)
+	elseif kind == "UV" then
+		addIconPart(root, UDim2.fromScale(0.30, 0.30), UDim2.fromScale(0.40, 0.40), col, true)
+		addIconPart(root, UDim2.fromScale(0.45, 0.04), UDim2.fromScale(0.10, 0.20), col)
+		addIconPart(root, UDim2.fromScale(0.45, 0.76), UDim2.fromScale(0.10, 0.20), col)
+		addIconPart(root, UDim2.fromScale(0.04, 0.45), UDim2.fromScale(0.20, 0.10), col)
+		addIconPart(root, UDim2.fromScale(0.76, 0.45), UDim2.fromScale(0.20, 0.10), col)
+	elseif kind == "Radar" then
+		local ring = addIconPart(root, UDim2.fromScale(0.10, 0.10), UDim2.fromScale(0.80, 0.80), col, true, 0, 1)
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = col
+		stroke.Thickness = 1.5
+		stroke.Parent = ring
+		addIconPart(root, UDim2.fromScale(0.40, 0.40), UDim2.fromScale(0.20, 0.20), col, true)
+		addIconPart(root, UDim2.fromScale(0.46, 0.18), UDim2.fromScale(0.10, 0.34), col, false, -35)
+	elseif kind == "Baton" then
+		addIconPart(root, UDim2.fromScale(0.12, 0.41), UDim2.fromScale(0.76, 0.18), col, true, -40)
+		addIconPart(root, UDim2.fromScale(0.16, 0.62), UDim2.fromScale(0.22, 0.16), col, false, -40)
+	elseif kind == "Gun" then
+		addIconPart(root, UDim2.fromScale(0.10, 0.26), UDim2.fromScale(0.78, 0.22), col)
+		addIconPart(root, UDim2.fromScale(0.18, 0.44), UDim2.fromScale(0.22, 0.38), col, false, 12)
+	elseif kind == "Squad" then
+		addIconPart(root, UDim2.fromScale(0.22, 0.14), UDim2.fromScale(0.28, 0.28), col, true)
+		addIconPart(root, UDim2.fromScale(0.10, 0.48), UDim2.fromScale(0.52, 0.36), col, true)
+		addIconPart(root, UDim2.fromScale(0.56, 0.22), UDim2.fromScale(0.22, 0.22), col, true, 0, 0.25)
+		addIconPart(root, UDim2.fromScale(0.50, 0.50), UDim2.fromScale(0.40, 0.32), col, true, 0, 0.25)
+	elseif kind == "Sun" then
+		addIconPart(root, UDim2.fromScale(0.28, 0.28), UDim2.fromScale(0.44, 0.44), col, true)
+		addIconPart(root, UDim2.fromScale(0.45, 0.04), UDim2.fromScale(0.10, 0.18), col)
+		addIconPart(root, UDim2.fromScale(0.45, 0.78), UDim2.fromScale(0.10, 0.18), col)
+		addIconPart(root, UDim2.fromScale(0.04, 0.45), UDim2.fromScale(0.18, 0.10), col)
+		addIconPart(root, UDim2.fromScale(0.78, 0.45), UDim2.fromScale(0.18, 0.10), col)
+	elseif kind == "Moon" then
+		addIconPart(root, UDim2.fromScale(0.16, 0.16), UDim2.fromScale(0.68, 0.68), col, true)
+		addIconPart(
+			root,
+			UDim2.fromScale(0.38, 0.12),
+			UDim2.fromScale(0.52, 0.54),
+			UITheme.Colors.SurfaceDeep,
+			true
+		)
+	end
+
+	return root
 end
 
 -- Clickable button; `color` defaults to the accent colour.

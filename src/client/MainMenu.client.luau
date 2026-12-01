@@ -76,6 +76,7 @@ card.Position = UDim2.fromScale(0.5, 0.5)
 card.Size = UDim2.fromOffset(620, 430)
 card.Visible = false
 UITheme.stylePanel(card, UITheme.Colors.Surface, 16)
+UITheme.addCornerBrackets(card, UITheme.Colors.AccentGlow, 12)
 local cardConstraint = Instance.new("UISizeConstraint")
 cardConstraint.MaxSize = Vector2.new(620, 430)
 cardConstraint.Parent = card
@@ -83,10 +84,20 @@ UITheme.attachResponsiveScale(card)
 card.Parent = backdrop
 
 -- Header
+local tacticalTag = Instance.new("TextLabel")
+tacticalTag.Name = "TacticalTag"
+tacticalTag.Position = UDim2.fromOffset(0, 0)
+tacticalTag.Size = UDim2.new(1, -96, 0, 12)
+tacticalTag.BackgroundTransparency = 1
+tacticalTag.Text = "SECTOR: HCMUT CAMPUS  •  5-DAY EXTRACTION PROTOCOL"
+tacticalTag.TextXAlignment = Enum.TextXAlignment.Left
+UITheme.styleText(tacticalTag, 10, UITheme.Colors.AccentGlow)
+tacticalTag.Parent = card
+
 local titleLabel = Instance.new("TextLabel")
 titleLabel.Name = "Title"
-titleLabel.Position = UDim2.fromOffset(0, 0)
-titleLabel.Size = UDim2.new(1, -96, 0, 28)
+titleLabel.Position = UDim2.fromOffset(0, 12)
+titleLabel.Size = UDim2.new(1, -96, 0, 26)
 titleLabel.BackgroundTransparency = 1
 titleLabel.Text = "FIVE NIGHTS AT BÁCH KHOA"
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -95,8 +106,8 @@ titleLabel.Parent = card
 
 local subtitleLabel = Instance.new("TextLabel")
 subtitleLabel.Name = "Subtitle"
-subtitleLabel.Position = UDim2.fromOffset(0, 28)
-subtitleLabel.Size = UDim2.new(1, -96, 0, 18)
+subtitleLabel.Position = UDim2.fromOffset(0, 38)
+subtitleLabel.Size = UDim2.new(1, -96, 0, 16)
 subtitleLabel.BackgroundTransparency = 1
 subtitleLabel.Text = "HCMUT Campus Survival — Survive 5 Days & Reach Helipad Extraction"
 subtitleLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -113,11 +124,26 @@ local closeTopButton = UITheme.createButton(
 	UITheme.Colors.SurfaceAlt
 )
 
+local headerDivider = Instance.new("Frame")
+headerDivider.Name = "HeaderDivider"
+headerDivider.Position = UDim2.fromOffset(0, 57)
+headerDivider.Size = UDim2.new(1, 0, 0, 2)
+headerDivider.BackgroundColor3 = UITheme.Colors.AccentGlow
+headerDivider.BorderSizePixel = 0
+local dividerGradient = Instance.new("UIGradient")
+dividerGradient.Transparency = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0),
+	NumberSequenceKeypoint.new(0.65, 0.25),
+	NumberSequenceKeypoint.new(1, 1),
+})
+dividerGradient.Parent = headerDivider
+headerDivider.Parent = card
+
 -- Tab bar
 local tabBar = Instance.new("Frame")
 tabBar.Name = "TabBar"
-tabBar.Position = UDim2.fromOffset(0, 56)
-tabBar.Size = UDim2.new(1, 0, 0, 30)
+tabBar.Position = UDim2.fromOffset(0, 64)
+tabBar.Size = UDim2.new(1, 0, 0, 28)
 tabBar.BackgroundTransparency = 1
 tabBar.Parent = card
 
@@ -133,8 +159,8 @@ local tabPages: { [string]: Frame } = {}
 
 local contentArea = Instance.new("Frame")
 contentArea.Name = "ContentArea"
-contentArea.Position = UDim2.fromOffset(0, 96)
-contentArea.Size = UDim2.new(1, 0, 1, -96)
+contentArea.Position = UDim2.fromOffset(0, 100)
+contentArea.Size = UDim2.new(1, 0, 1, -100)
 contentArea.BackgroundTransparency = 1
 contentArea.Parent = card
 
@@ -503,7 +529,7 @@ local function applyOverviewCamera()
 	if not camera then
 		return
 	end
-	local mapFolder = Workspace:FindFirstChild("FNABKMap")
+	local mapFolder = Workspace:FindFirstChild("FNABKGraybox") or Workspace:FindFirstChild("FNABKMap")
 	local spawnPart = if mapFolder then mapFolder:FindFirstChild("PlayerSpawn") else nil
 	camera.CameraType = Enum.CameraType.Scriptable
 	if spawnPart and spawnPart:IsA("BasePart") then

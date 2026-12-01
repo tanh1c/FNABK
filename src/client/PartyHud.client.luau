@@ -19,12 +19,16 @@ panel.AnchorPoint = Vector2.new(0, 0)
 panel.Position = UDim2.new(0, 12, 0, 168)
 panel.Size = UDim2.fromOffset(PANEL_WIDTH, HEADER_HEIGHT + ROW_STRIDE)
 UITheme.stylePanel(panel, UITheme.Colors.Surface, 6)
+UITheme.addCornerBrackets(panel, UITheme.Colors.Accent, 7)
 panel.Parent = gui
+
+local squadIcon = UITheme.createIcon(panel, "Squad", 13, UITheme.Colors.AccentGlow)
+squadIcon.Position = UDim2.fromOffset(0, 1)
 
 local headerLabel = Instance.new("TextLabel")
 headerLabel.Name = "Header"
-headerLabel.Position = UDim2.fromOffset(0, 0)
-headerLabel.Size = UDim2.new(1, 0, 0, 14)
+headerLabel.Position = UDim2.fromOffset(17, 0)
+headerLabel.Size = UDim2.new(1, -17, 0, 14)
 headerLabel.BackgroundTransparency = 1
 headerLabel.Text = "SQUAD (1/4)"
 headerLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -45,6 +49,7 @@ rowsLayout.Parent = rowsContainer
 
 type RowEntry = {
 	frame: Frame,
+	dot: Frame,
 	nameLabel: TextLabel,
 	statusLabel: TextLabel,
 	hpFill: Frame,
@@ -60,10 +65,21 @@ for i = 1, MAX_SQUAD_ROWS do
 	UITheme.stylePanel(rowFrame, UITheme.Colors.SurfaceAlt, 4)
 	rowFrame.Parent = rowsContainer
 
+	local statusDot = Instance.new("Frame")
+	statusDot.Name = "StatusDot"
+	statusDot.Position = UDim2.fromOffset(0, 4)
+	statusDot.Size = UDim2.fromOffset(6, 6)
+	statusDot.BackgroundColor3 = UITheme.Colors.FoodGreen
+	statusDot.BorderSizePixel = 0
+	local dotCorner = Instance.new("UICorner")
+	dotCorner.CornerRadius = UDim.new(1, 0)
+	dotCorner.Parent = statusDot
+	statusDot.Parent = rowFrame
+
 	local nameLabel = Instance.new("TextLabel")
 	nameLabel.Name = "Name"
-	nameLabel.Position = UDim2.fromOffset(0, 0)
-	nameLabel.Size = UDim2.new(1, -72, 0, 15)
+	nameLabel.Position = UDim2.fromOffset(10, 0)
+	nameLabel.Size = UDim2.new(1, -82, 0, 15)
 	nameLabel.BackgroundTransparency = 1
 	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
 	nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
@@ -105,6 +121,7 @@ for i = 1, MAX_SQUAD_ROWS do
 
 	table.insert(rowEntries, {
 		frame = rowFrame,
+		dot = statusDot,
 		nameLabel = nameLabel,
 		statusLabel = statusLabel,
 		hpFill = hpFill,
@@ -176,21 +193,25 @@ local function refreshSquad()
 		end
 
 		if isAboard then
+			entry.dot.BackgroundColor3 = UITheme.Colors.Accent
 			entry.statusLabel.Text = "ABOARD"
 			entry.statusLabel.TextColor3 = Color3.fromRGB(140, 220, 180)
 			entry.hpFill.BackgroundColor3 = barColor
 			entry.hpFill.Size = UDim2.fromScale(ratio, 1)
 		elseif isEliminated then
+			entry.dot.BackgroundColor3 = UITheme.Colors.Danger
 			entry.statusLabel.Text = "ELIMINATED"
 			entry.statusLabel.TextColor3 = UITheme.Colors.Danger
 			entry.hpFill.BackgroundColor3 = UITheme.Colors.Danger
 			entry.hpFill.Size = UDim2.fromScale(0, 1)
 		elseif isDowned then
+			entry.dot.BackgroundColor3 = UITheme.Colors.Warning
 			entry.statusLabel.Text = "DOWNED"
 			entry.statusLabel.TextColor3 = UITheme.Colors.Warning
 			entry.hpFill.BackgroundColor3 = UITheme.Colors.Danger
 			entry.hpFill.Size = UDim2.fromScale(ratio, 1)
 		else
+			entry.dot.BackgroundColor3 = UITheme.Colors.FoodGreen
 			entry.statusLabel.Text = string.format("%d HP", math.round(hp))
 			entry.statusLabel.TextColor3 = UITheme.Colors.TextMuted
 			entry.hpFill.BackgroundColor3 = barColor
