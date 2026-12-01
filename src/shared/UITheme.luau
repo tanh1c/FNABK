@@ -2,6 +2,7 @@
 -- Shared HUD theme (GDD §10.2 palette) and small UI construction helpers.
 -- Client-only usage: every helper creates local presentation instances and never talks to the server.
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local UITheme = {}
@@ -134,13 +135,89 @@ end
 
 -- Clickable button; `color` defaults to the accent colour.
 function UITheme.styleButton(button: TextButton, color: Color3?)
-	UITheme.stylePanel(button, color or UITheme.Colors.Accent)
+	local baseColor = color or UITheme.Colors.Accent
+	UITheme.stylePanel(button, baseColor)
 	button.BackgroundTransparency = 0.05
 	button.AutoButtonColor = true
 	button.Font = UITheme.Font
 	button.TextColor3 = UITheme.Colors.TextPrimary
 	button.TextSize = 14
 	button.TextWrapped = true
+	button:SetAttribute("UIThemeBaseColor", baseColor)
+
+	if button:GetAttribute("UIThemeHoverBound") ~= true then
+		button:SetAttribute("UIThemeHoverBound", true)
+		button.MouseEnter:Connect(function()
+			local stored = button:GetAttribute("UIThemeBaseColor")
+			local currentBase = if typeof(stored) == "Color3" then stored else baseColor
+			button.BackgroundColor3 = currentBase:Lerp(Color3.new(1, 1, 1), 0.08)
+			local stroke = button:FindFirstChild("PanelStroke")
+			if stroke and stroke:IsA("UIStroke") then
+				stroke.Transparency = 0.15
+			end
+		end)
+		button.MouseLeave:Connect(function()
+			local stored = button:GetAttribute("UIThemeBaseColor")
+			local currentBase = if typeof(stored) == "Color3" then stored else baseColor
+			button.BackgroundColor3 = currentBase
+			local stroke = button:FindFirstChild("PanelStroke")
+			if stroke and stroke:IsA("UIStroke") then
+				stroke.Transparency = 0.55
+			end
+		end)
+	end
+end
+
+-- Translucent passive status badge with muted border and 4px left accent bar.
+function UITheme.stylePassiveBadge(object: GuiObject, accentColor: Color3?)
+	if not object:FindFirstChild("PanelStroke") then
+		UITheme.stylePanel(object, UITheme.Colors.Surface)
+	end
+	object.BackgroundTransparency = 0.26
+	local stroke = ensureChild(object, "UIStroke", "PanelStroke") :: UIStroke
+	stroke.Transparency = 0.78
+
+	local accentBar = ensureChild(object, "Frame", "AccentBar") :: Frame
+	accentBar.Size = UDim2.new(0, 4, 1, 0)
+	accentBar.Position = UDim2.fromOffset(0, 0)
+	accentBar.BorderSizePixel = 0
+	accentBar.BackgroundColor3 = accentColor or UITheme.Colors.Accent
+end
+
+local activeModalTweens: { [GuiObject]: Tween } = {}
+
+-- Toggles modal visibility with a fast UIScale pop when reduced-flash is off.
+function UITheme.setModalVisible(frame: GuiObject, visible: boolean)
+	local existingTween = activeModalTweens[frame]
+	if existingTween then
+		existingTween:Cancel()
+		activeModalTweens[frame] = nil
+	end
+
+	local modalScale = frame:FindFirstChild("ModalScale")
+	if not visible or Players.LocalPlayer:GetAttribute("FNABKReducedFlash") == true then
+		if modalScale and modalScale:IsA("UIScale") then
+			modalScale.Scale = 1
+		end
+		frame.Visible = visible
+		return
+	end
+
+	local scaleObj = ensureChild(frame, "UIScale", "ModalScale") :: UIScale
+	scaleObj.Scale = 0.96
+	frame.Visible = true
+	local tween = TweenService:Create(
+		scaleObj,
+		TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Scale = 1 }
+	)
+	activeModalTweens[frame] = tween
+	tween.Completed:Connect(function()
+		if activeModalTweens[frame] == tween then
+			activeModalTweens[frame] = nil
+		end
+	end)
+	tween:Play()
 end
 
 -- Text styling for a TextLabel/TextButton/TextBox: auto-fits long strings but never grows past `maxSize`.

@@ -17,13 +17,13 @@ local player = Players.LocalPlayer
 
 local gui = UITheme.createScreenGui("FNABKInventory", 20)
 
--- Top-Right inventory toggle button (aligned with Trust/Medkit/Controls stack).
+-- Top-Right inventory toggle button (dock slot 1,1).
 local button = UITheme.createButton(
 	gui,
 	"InventoryToggle",
-	"INVENTORY [TAB/B]",
-	UDim2.fromOffset(196, 32),
-	UDim2.new(1, -12, 0, 128),
+	"INV [TAB]",
+	UDim2.fromOffset(96, 30),
+	UDim2.new(1, -112, 0, 92),
 	Vector2.new(1, 0),
 	UITheme.Colors.SurfaceAlt
 )
@@ -158,8 +158,12 @@ storageRemote.OnClientEvent:Connect(function(action, name, slots, newRevision, u
 	end
 	storageName = name
 	storageRev = newRevision
-	storagePanel.Visible = true
-	panel.Visible = true
+	if not storagePanel.Visible then
+		UITheme.setModalVisible(storagePanel, true)
+	end
+	if not panel.Visible then
+		UITheme.setModalVisible(panel, true)
+	end
 	updateModalLayout()
 	storageTitle.Text = tostring(name) .. " STORAGE"
 	upgrade.Text = if upgraded then "STORAGE EXPANDED" else "EXPAND STORAGE: 2 SCRAP"
@@ -198,8 +202,8 @@ local function resetModes()
 end
 
 local function closeAll()
-	panel.Visible = false
-	storagePanel.Visible = false
+	UITheme.setModalVisible(panel, false)
+	UITheme.setModalVisible(storagePanel, false)
 	storageName = nil
 	storageRev = nil
 	resetModes()
@@ -210,7 +214,7 @@ local function toggle()
 	if panel.Visible then
 		closeAll()
 	else
-		panel.Visible = true
+		UITheme.setModalVisible(panel, true)
 		updateModalLayout()
 		sync:FireServer()
 	end
@@ -316,30 +320,75 @@ snapshot.OnClientEvent:Connect(function(slots, newRevision: number)
 	end
 end)
 
--- Bottom-Left NeedsLabel (Y=1, -90, H=30, W=230), stacked above StaminaStatus and HealthStatus.
-local needsLabel = UITheme.createLabel(
-	gui,
-	"NeedsLabel",
-	UDim2.fromOffset(230, 30),
-	UDim2.new(0, 12, 1, -90),
-	Vector2.new(0, 1),
-	14
-)
+-- Bottom-Left NeedsLabel (Y=1, -88, H=30, W=230), dual side-by-side Food/Water progress bars.
+local needsFrame = Instance.new("Frame")
+needsFrame.Name = "NeedsLabel"
+needsFrame.Size = UDim2.fromOffset(230, 30)
+needsFrame.Position = UDim2.new(0, 12, 1, -88)
+needsFrame.AnchorPoint = Vector2.new(0, 1)
+UITheme.stylePanel(needsFrame, UITheme.Colors.Surface, 3)
+needsFrame.Parent = gui
+
+local function createNeedSubBar(name: string, pos: UDim2, size: UDim2): (Frame, TextLabel)
+	local bar = Instance.new("Frame")
+	bar.Name = name
+	bar.Position = pos
+	bar.Size = size
+	bar.BackgroundColor3 = UITheme.Colors.SurfaceAlt
+	bar.BackgroundTransparency = 0.25
+	bar.BorderSizePixel = 0
+	bar.ClipsDescendants = true
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 5)
+	corner.Parent = bar
+	bar.Parent = needsFrame
+
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundTransparency = 0.35
+	fill.BorderSizePixel = 0
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(0, 5)
+	fillCorner.Parent = fill
+	fill.Parent = bar
+
+	local label = Instance.new("TextLabel")
+	label.Name = "Label"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.ZIndex = 2
+	UITheme.styleText(label, 12, UITheme.Colors.TextPrimary)
+	label.Parent = bar
+
+	return fill, label
+end
+
+local foodFill, foodLabel = createNeedSubBar("FoodBar", UDim2.fromScale(0, 0), UDim2.new(0.5, -2, 1, 0))
+local waterFill, waterLabel = createNeedSubBar("WaterBar", UDim2.new(0.5, 2, 0, 0), UDim2.new(0.5, -2, 1, 0))
+
+local FOOD_NORMAL_COLOR = Color3.fromRGB(94, 158, 110)
+local FOOD_LOW_COLOR = Color3.fromRGB(198, 149, 75)
+local WATER_NORMAL_COLOR = Color3.fromRGB(74, 163, 200)
+local WATER_LOW_COLOR = Color3.fromRGB(196, 78, 70)
 
 local function refreshNeeds()
 	local foodRaw = player:GetAttribute("FNABKFood")
 	local waterRaw = player:GetAttribute("FNABKWater")
 	local food = if typeof(foodRaw) == "number" then foodRaw else 100
 	local water = if typeof(waterRaw) == "number" then waterRaw else 100
+	local foodVal = math.clamp(math.floor(food), 0, 100)
+	local waterVal = math.clamp(math.floor(water), 0, 100)
 	-- ponytail: fixed 20-point warning threshold; tune after survival playtesting.
-	needsLabel.Text = string.format(
-		"FOOD %d%s  |  WATER %d%s",
-		math.floor(food),
-		if food <= 20 then " LOW" else "",
-		math.floor(water),
-		if water <= 20 then " LOW" else ""
-	)
-	needsLabel.TextColor3 = if food <= 20 or water <= 20 then UITheme.Colors.Warning else UITheme.Colors.TextPrimary
+	foodFill.Size = UDim2.fromScale(foodVal / 100, 1)
+	foodFill.BackgroundColor3 = if food <= 20 then FOOD_LOW_COLOR else FOOD_NORMAL_COLOR
+	foodLabel.Text = string.format("FOOD %d%s", foodVal, if food <= 20 then "!" else "")
+	foodLabel.TextColor3 = if food <= 20 then UITheme.Colors.Warning else UITheme.Colors.TextPrimary
+
+	waterFill.Size = UDim2.fromScale(waterVal / 100, 1)
+	waterFill.BackgroundColor3 = if water <= 20 then WATER_LOW_COLOR else WATER_NORMAL_COLOR
+	waterLabel.Text = string.format("WATER %d%s", waterVal, if water <= 20 then "!" else "")
+	waterLabel.TextColor3 = if water <= 20 then UITheme.Colors.Danger else UITheme.Colors.TextPrimary
 end
 player:GetAttributeChangedSignal("FNABKFood"):Connect(refreshNeeds)
 player:GetAttributeChangedSignal("FNABKWater"):Connect(refreshNeeds)

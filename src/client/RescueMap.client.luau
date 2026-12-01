@@ -270,3 +270,11 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		panel.Visible = not panel.Visible
 	end
 end)
+
+local localPlayer = Players.LocalPlayer
+localPlayer:GetAttributeChangedSignal("FNABKToggleMap"):Connect(function()
+	if localPlayer:GetAttribute("FNABKToggleMap") == true then
+		localPlayer:SetAttribute("FNABKToggleMap", false)
+		panel.Visible = not panel.Visible
+	end
+end)

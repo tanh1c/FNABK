@@ -2,6 +2,7 @@
 -- AC-01/AC-04/AC-05/AC-07/AC-08 client slice: send intent and render server-owned feedback.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
@@ -243,23 +244,46 @@ local roundGui = UITheme.createScreenGui("FNABKRoundHUD", 5)
 local roundHud = UITheme.createLabel(
 	roundGui,
 	"Status",
-	UDim2.fromOffset(470, 36),
+	UDim2.fromOffset(470, 40),
 	UDim2.new(0.5, 0, 0, 8),
 	Vector2.new(0.5, 0),
 	18
 )
+local phaseProgressTrack = Instance.new("Frame")
+phaseProgressTrack.Name = "PhaseProgressTrack"
+phaseProgressTrack.AnchorPoint = Vector2.new(0, 1)
+phaseProgressTrack.Position = UDim2.new(0, 0, 1, 0)
+phaseProgressTrack.Size = UDim2.new(1, 0, 0, 3)
+phaseProgressTrack.BackgroundColor3 = UITheme.Colors.SurfaceAlt
+phaseProgressTrack.BorderSizePixel = 0
+phaseProgressTrack.ClipsDescendants = true
+local trackCorner = Instance.new("UICorner")
+trackCorner.CornerRadius = UDim.new(0, 2)
+trackCorner.Parent = phaseProgressTrack
+phaseProgressTrack.Parent = roundHud
+
+local phaseProgressFill = Instance.new("Frame")
+phaseProgressFill.Name = "PhaseProgressFill"
+phaseProgressFill.Size = UDim2.fromScale(1, 1)
+phaseProgressFill.BackgroundColor3 = UITheme.Colors.Accent
+phaseProgressFill.BorderSizePixel = 0
+local fillCorner = Instance.new("UICorner")
+fillCorner.CornerRadius = UDim.new(0, 2)
+fillCorner.Parent = phaseProgressFill
+phaseProgressFill.Parent = phaseProgressTrack
+
 local objectiveHud = UITheme.createLabel(
 	roundGui,
 	"Objective",
-	UDim2.fromOffset(470, 28),
-	UDim2.new(0.5, 0, 0, 48),
+	UDim2.fromOffset(470, 26),
+	UDim2.new(0.5, 0, 0, 52),
 	Vector2.new(0.5, 0),
 	14
 )
 objectiveHud.BackgroundColor3 = UITheme.Colors.SurfaceAlt
 local objectives: Folder? = nil
 
--- Top-Right stack (X=1, -12, Anchor (1, 0)): Trust -> Medkit -> Inventory (InventoryHud) -> Controls
+-- Top-Right stack (X=1, -12, Anchor (1, 0)): Trust -> 2x2 Dock (INV [TAB] / MAP [M] / HELP [F1] / MENU [F4])
 local trustHud = UITheme.createLabel(
 	roundGui,
 	"Trust",
@@ -268,44 +292,53 @@ local trustHud = UITheme.createLabel(
 	Vector2.new(1, 0),
 	14
 )
+UITheme.stylePassiveBadge(trustHud, UITheme.Colors.Accent)
 trustHud.Text = "TRUST —"
 task.spawn(function()
 	local trust = roundState:WaitForChild("Trust") :: IntValue
 	local function refreshTrust()
 		local tier = if trust.Value >= 70 then "NORMAL" elseif trust.Value >= 30 then "WARY" else "NO TRADE"
+		local tierColor = if trust.Value >= 70
+			then UITheme.Colors.Accent
+			elseif trust.Value >= 30 then UITheme.Colors.Warning
+			else UITheme.Colors.Danger
 		trustHud.Text = string.format("TRUST %d | %s", trust.Value, tier)
 		trustHud.TextColor3 = if trust.Value >= 70
 			then UITheme.Colors.TextPrimary
 			elseif trust.Value >= 30 then UITheme.Colors.Warning
 			else UITheme.Colors.Danger
+		local accentBar = trustHud:FindFirstChild("AccentBar")
+		if accentBar and accentBar:IsA("Frame") then
+			accentBar.BackgroundColor3 = tierColor
+		end
 	end
 	trust.Changed:Connect(refreshTrust)
 	refreshTrust()
 end)
 
-local medkitHud = UITheme.createLabel(
+local mapButton = UITheme.createButton(
 	roundGui,
-	"MedkitStatus",
-	UDim2.fromOffset(196, 30),
+	"MapToggle",
+	"MAP [M]",
+	UDim2.fromOffset(96, 30),
 	UDim2.new(1, -12, 0, 92),
 	Vector2.new(1, 0),
-	14
+	UITheme.Colors.SurfaceAlt
 )
-local function refreshMedkitHud()
-	local raw = localPlayer:GetAttribute("FNABKMedkitCount")
-	local count = if typeof(raw) == "number" then raw else 0
-	medkitHud.Text = string.format("MEDKIT: %d | H", count)
-	medkitHud.TextColor3 = if count > 0 then UITheme.Colors.TextPrimary else UITheme.Colors.TextMuted
-end
-localPlayer:GetAttributeChangedSignal("FNABKMedkitCount"):Connect(refreshMedkitHud)
-refreshMedkitHud()
+mapButton.Activated:Connect(function()
+	localPlayer:SetAttribute("FNABKToggleMap", true)
+	local bus = SoundService:FindFirstChild("FNABKAudioBus")
+	if bus and bus:IsA("BindableEvent") then
+		bus:Fire("UIClick")
+	end
+end)
 
 local controlsButton = UITheme.createButton(
 	roundGui,
 	"ControlsToggle",
-	"CONTROLS [F1]",
-	UDim2.fromOffset(196, 28),
-	UDim2.new(1, -12, 0, 166),
+	"HELP [F1]",
+	UDim2.fromOffset(96, 30),
+	UDim2.new(1, -112, 0, 126),
 	Vector2.new(1, 0),
 	UITheme.Colors.SurfaceAlt
 )
@@ -407,11 +440,11 @@ for index, pair in ipairs(KEYBIND_ROWS) do
 end
 
 local function toggleControlsOverlay()
-	controlsOverlay.Visible = not controlsOverlay.Visible
+	UITheme.setModalVisible(controlsOverlay, not controlsOverlay.Visible)
 end
 controlsButton.Activated:Connect(toggleControlsOverlay)
 controlsClose.Activated:Connect(function()
-	controlsOverlay.Visible = false
+	UITheme.setModalVisible(controlsOverlay, false)
 end)
 
 -- Bottom-Left vitals stack (X=0, 12, Anchor (0, 1)): HealthStatus -> StaminaStatus -> NeedsLabel (InventoryHud)
@@ -455,7 +488,7 @@ local _, healthFill, healthLabel = createBarHud(
 )
 local _, staminaFill, staminaLabel = createBarHud(
 	"StaminaStatus",
-	UDim2.fromOffset(230, 30),
+	UDim2.fromOffset(230, 28),
 	UDim2.new(0, 12, 1, -54),
 	UITheme.Colors.Accent
 )
@@ -531,8 +564,29 @@ localPlayer:GetAttributeChangedSignal("FNABKEliminated"):Connect(function()
 	end
 end)
 
+local NIGHT_PHASE_DURATIONS: { number } = { 300, 300, 300, 360, 480 }
+local BRIGHT_TEAL = Color3.fromRGB(64, 210, 185)
+
 local function refreshRoundHud()
 	local seconds = math.max(0, roundTimeRemaining.Value)
+	local phase = survivalPhase.Value
+	local dayIndex = math.clamp(survivalDay.Value, 1, #NIGHT_PHASE_DURATIONS)
+	local phaseDuration = if phase == "Day"
+		then 720
+		elseif phase == "Night" then NIGHT_PHASE_DURATIONS[dayIndex]
+		elseif phase == "SignalGrace" then 600
+		elseif phase == "RescueWait" then 240
+		elseif phase == "Boarding" then 180
+		else 1
+	local phaseRatio = math.clamp(seconds / math.max(1, phaseDuration), 0, 1)
+	local phaseColor = if phase == "Day"
+		then (if seconds <= 90 then UITheme.Colors.Warning else UITheme.Colors.Accent)
+		elseif phase == "Night" or phase == "SignalGrace" then UITheme.Colors.Danger
+		elseif phase == "RescueWait" or phase == "Boarding" then BRIGHT_TEAL
+		else UITheme.Colors.Accent
+	phaseProgressFill.Size = UDim2.fromScale(phaseRatio, 1)
+	phaseProgressFill.BackgroundColor3 = phaseColor
+
 	local timeText = string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60)
 	local function complete(name: string): boolean
 		local value = objectives and objectives:FindFirstChild(name)

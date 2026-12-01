@@ -45,13 +45,13 @@ end
 
 local gui = UITheme.createScreenGui("FNABKMainMenu", 30)
 
--- Top-right HUD button positioned directly below Controls [F1] (Y=166, H=28 -> Y=200).
+-- Top-right HUD button in dock slot (2,2).
 local menuButton = UITheme.createButton(
 	gui,
 	"MenuToggleButton",
-	"MENU / AUDIO [F4]",
-	UDim2.fromOffset(196, 28),
-	UDim2.new(1, -12, 0, 200),
+	"MENU [F4]",
+	UDim2.fromOffset(96, 30),
+	UDim2.new(1, -12, 0, 126),
 	Vector2.new(1, 0),
 	UITheme.Colors.SurfaceAlt
 )
@@ -74,6 +74,7 @@ card.Name = "MenuCard"
 card.AnchorPoint = Vector2.new(0.5, 0.5)
 card.Position = UDim2.fromScale(0.5, 0.5)
 card.Size = UDim2.fromOffset(620, 430)
+card.Visible = false
 UITheme.stylePanel(card, UITheme.Colors.Surface, 16)
 local cardConstraint = Instance.new("UISizeConstraint")
 cardConstraint.MaxSize = Vector2.new(620, 430)
@@ -166,7 +167,9 @@ local function selectTab(tabName: string)
 		page.Visible = (name == tabName)
 	end
 	for name, btn in pairs(tabButtons) do
-		btn.BackgroundColor3 = if name == tabName then UITheme.Colors.Accent else UITheme.Colors.SurfaceAlt
+		local color = if name == tabName then UITheme.Colors.Accent else UITheme.Colors.SurfaceAlt
+		btn.BackgroundColor3 = color
+		btn:SetAttribute("UIThemeBaseColor", color)
 	end
 end
 
@@ -394,13 +397,17 @@ local function refreshToggleButtons()
 	end
 	local muted = master <= 0.001
 	muteAllButton.Text = if muted then "MUTE ALL: ON" else "MUTE ALL: OFF"
-	muteAllButton.BackgroundColor3 = if muted then UITheme.Colors.Danger else UITheme.Colors.SurfaceAlt
+	local muteColor = if muted then UITheme.Colors.Danger else UITheme.Colors.SurfaceAlt
+	muteAllButton.BackgroundColor3 = muteColor
+	muteAllButton:SetAttribute("UIThemeBaseColor", muteColor)
 
 	local reduced = localPlayer:GetAttribute(ATTR_REDUCED_FLASH) == true
 	reducedFlashButton.Text = if reduced
 		then "REDUCED FLASH / HORROR EFFECTS: ON"
 		else "REDUCED FLASH / HORROR EFFECTS: OFF"
-	reducedFlashButton.BackgroundColor3 = if reduced then UITheme.Colors.Accent else UITheme.Colors.SurfaceAlt
+	local reducedColor = if reduced then UITheme.Colors.Accent else UITheme.Colors.SurfaceAlt
+	reducedFlashButton.BackgroundColor3 = reducedColor
+	reducedFlashButton:SetAttribute("UIThemeBaseColor", reducedColor)
 end
 
 muteAllButton.Activated:Connect(function()
@@ -526,6 +533,7 @@ local function closeMenu()
 	end
 	local wasInitial = initialMode
 	initialMode = false
+	UITheme.setModalVisible(card, false)
 	backdrop.Visible = false
 	if wasInitial then
 		restoreGameplayCamera()
@@ -537,6 +545,7 @@ local function openMenu(isInitial: boolean)
 	backdrop.BackgroundTransparency = if isInitial then 0.2 else 0.45
 	primaryCtaButton.Text = if isInitial then "PLAY / ENTER CAMPUS" else "RESUME"
 	backdrop.Visible = true
+	UITheme.setModalVisible(card, true)
 	if isInitial then
 		applyOverviewCamera()
 	end
