@@ -16,11 +16,11 @@ rojo --version
 rojo plugin install
 ```
 
-`rokit.toml` pins Rojo 7.7.1. Restart the terminal if `rojo` is not found. The plugin and CLI should use matching versions; see [Rojo installation](https://rojo.space/docs/v7/getting-started/installation/).
+`rokit.toml` pins Rojo 7.7.1, Lune 0.8.9, Selene 0.28.0, and StyLua 2.0.2. Restart the terminal if `rojo` or `lune` is not found (or add `%USERPROFILE%\.rokit\bin` to `PATH`). The Studio plugin and CLI should use matching Rojo versions; see [Rojo installation](https://rojo.space/docs/v7/getting-started/installation/).
 
 ## 2. Get the campus and run a local copy
 
-The owner can either share the current `.rbxl` privately or grant edit access to a shared Roblox experience. Ask the owner to save the latest place in Studio first; this repository intentionally excludes `build/` and root `.rbxl`/`.rbxlx` files. The owner's last known local file is `build/Final_Version_HCMUT_MAP.rbxl`, but the owner must confirm that it contains their latest saved work. Never commit or publish the place without team approval.
+The owner can either share the current `.rbxl` privately or grant edit access to a shared Roblox experience. Ask the owner to save the latest place in Studio first; this repository intentionally excludes `build/` and root `.rbxl`/`.rbxlx` files. The owner's last known local file is root `Final_Version_HCMUT_MAP.rbxl`, but the owner must confirm that it contains their latest saved work. Never commit or publish the place without team approval.
 
 1. Open the supplied `.rbxl` in Studio and immediately save a separate local copy. Alternatively, open the team's shared experience and create a separate local test copy. Keep the original intact.
 2. In Explorer, verify `Workspace/FNABK_Campus_PixelBuildings_PhaseC_v6` exists. The place also needs the team's `ServerStorage` asset libraries and animation permissions for the intended visuals. A map without them can run with missing visuals, sounds or animations; ask the owner for the full current place and access.
@@ -30,12 +30,24 @@ The owner can either share the current `.rbxl` privately or grant edit access to
 rojo serve default.project.json
 ```
 
-4. In Studio, open the Rojo plugin and connect to `localhost:34872`. **Review the proposed changes before accepting.** Rojo manages the mapped script folders in `default.project.json`; it can replace or remove instances inside mapped folders. Do not accept changes that remove the campus, asset libraries or other work. Disconnect and ask the team if the preview is unexpected. Only one developer should sync scripts to a shared place at a time; use personal test copies for development.
+4. In Studio, open the Rojo plugin and connect to `localhost:34872`. **Review the proposed changes before accepting.** `default.project.json` sets `"$ignoreUnknownInstances": true` on mapped Roblox services so existing Studio scene models and libraries stay untouched, while Rojo manages the mapped script folders (`FNABKShared`, `FNABKServer`, `FNABKClient`, and `StarterCharacterScripts`). Do not accept changes that remove the campus, asset libraries or other work. Disconnect and ask the team if the preview is unexpected. Only one developer should sync scripts to a shared place at a time; use personal test copies for development.
 5. Press **Play**. Look in Studio Output for errors. The server expects the campus model above; an error saying `Selected campus v6 is missing from Workspace` means the wrong or incomplete place is open.
 
-For a basic prototype check, try moving, opening inventory with **B**, opening the objective map with **M**, collecting supplies and approaching a Mimic. Full runs, co-op and persistence are not confirmed; follow the relevant manual scenarios in [plans/](plans/).
+For a basic prototype check, try moving (`WASD` / `Shift` / `C`), opening the Controls Help overlay with **F1**, opening inventory with **Tab** or **B**, opening the objective map with **M**, collecting supplies (`E`), using a medkit (**H**), reloading an equipped firearm (**R**), and approaching a Mimic. Full runs, co-op and persistence are not confirmed; follow the Survival Verification Checklist in [MANUAL_CONFIRMATION.md](MANUAL_CONFIRMATION.md) and the relevant plans in [plans/](plans/).
 
-The current source includes an unfinished wave-participant eligibility change in `src/server/WaveService.luau` and `tests/WaveEligibility.check.luau`: it built locally but has not been synced to the owner's Studio place or playtested. Treat it as work in progress when syncing or demoing.
+### Local pure-logic tests, linting, and Studio place maintenance
+
+Run local headless checks after editing `src/` (requires `rokit install`):
+
+```powershell
+lune run tools/run_pure_tests.luau
+selene src/
+rojo sourcemap default.project.json -o NUL
+```
+
+- `lune run tools/run_pure_tests.luau` runs the headless pure-logic unit suites (Clock, Needs, Inventory, BaseProposal, HostIdentity, Firearm, DailySupply, WaveComposition, SessionLife, SessionSupplies, SurvivorHealth/Trade, Barricade, etc.) without opening Roblox Studio. These verify pure server rules only and **never** replace live Studio Play tests.
+- `tools/studio-maintenance/OptimizePlace.luau` is an **Edit-mode-only** manual Command Bar script for maintaining a local copy of `Final_Version_HCMUT_MAP.rbxl`. It defaults to a read-only dry run (`APPLY = false`). After backing up the `.rbxl` and reviewing its dry-run output, setting `APPLY = true` wraps edits in `ChangeHistoryService` (Undo-safe) to disable legacy enabled scripts inside `ServerStorage.FNABK_UserStarterTools_20261104`, report archive folders in `ServerStorage` without modifying them, set `CastShadow = false` on foliage/decorative props (and `Shadows = false` on lights inside them), and cap `SurfaceGui.MaxDistance = 45`. It never uploads, publishes, or contacts external services.
+- Offline/legacy campus builder modules live under `tools/campus-builders/` outside Rojo's `src/` sync tree.
 
 ### Build is a source check, not the map
 

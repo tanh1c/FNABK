@@ -63,5 +63,11 @@ local GameConfig = {
     b4InteractionRangeStuds = 6,
     -- E interaction range for opening Gate 1 after all three Data Keys are collected.
     gateInteractionRangeStuds = 6,
+    -- Survival is the current design; legacy A01 mission services (A3/crate/library/B4) stay off unless enabled.
+    enableLegacyA01Missions = false,
+    -- Host must confirm a proposed base within this many seconds or the proposal lapses.
+    baseProposalExpireSeconds = 40,
+    -- Keep false until custom animation assets are published to the shared project Roblox Group.
+    enablePrivateCustomAnimations = false,
 }
 return table.freeze(GameConfig)

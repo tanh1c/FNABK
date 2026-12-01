@@ -1,6 +1,6 @@
 # Roblox technical architecture (planned)
 
-> **Current design / implementation boundary:** [GDD.md](GDD.md) describes the selected five-day, 1–4-player survival direction. The architecture and implementation descriptions below primarily document the older A01 prototype. They are historical or existing-code descriptions, not evidence that the new survival systems, persistence or four-player play are implemented. New work must remain server-authoritative and follow [SURV acceptance criteria](ACCEPTANCE.md). CR-014 and instructor/team review track the design transition.
+> **Current design / implementation boundary:** [GDD.md](GDD.md) describes the selected five-day, 1–4-player survival direction. The active source tree under `src/` now runs an in-progress survival prototype mounted on `Workspace.FNABK_Campus_PixelBuildings_PhaseC_v6` with legacy A01 missions disabled by default (`GameConfig.enableLegacyA01Missions = false`, CR-018). Incremental slice notes and older A01 descriptions below remain historical or partial implementation records, not proof that full survival systems, durable persistence, or 4-player play are verified. New work must remain server-authoritative and follow [SURV acceptance criteria](ACCEPTANCE.md). CR-014 through CR-018 and instructor/team review track the design and implementation transition.
 
 ## Data ownership
 

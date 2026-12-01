@@ -1,6 +1,6 @@
 # Survival design — acceptance and test plan
 
-These criteria trace the current [five-day survival GDD](GDD.md). **All are NOT TESTED for the new design.** Detailed values labeled as proposals in the GDD remain provisional. The running source is the older A01 prototype, not proof of survival-system implementation. Historical A01 AC-01–AC-11 and their original evidence are preserved in [A01_ACCEPTANCE](archive/A01_ACCEPTANCE.md); those identifiers and results do not transfer to these criteria.
+These criteria trace the current [five-day survival GDD](GDD.md). **All are NOT TESTED for live Roblox Studio acceptance of the new design.** Detailed values labeled as proposals in the GDD remain provisional. The running source under `src/` is an in-progress survival prototype mounted on `FNABK_Campus_PixelBuildings_PhaseC_v6` with legacy A01 missions disabled by default (`GameConfig.enableLegacyA01Missions = false`; see CR-018); headless Lune pure-logic unit tests (`tools/run_pure_tests.luau`) validate isolated pure modules only and do not constitute Studio gameplay passes. Historical A01 AC-01–AC-11 and their original evidence are preserved in [A01_ACCEPTANCE](archive/A01_ACCEPTANCE.md); those identifiers and results do not transfer to these criteria.
 
 | ID | Requirement | Manual Studio test and expected result | Status |
 |---|---|---|---|

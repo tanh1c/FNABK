@@ -56,25 +56,25 @@ local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "FNABKStudioRangeGuide"
 screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
-screenGui.DisplayOrder = 20
+screenGui.DisplayOrder = 10
 screenGui.Parent = playerGui
 
 local panel = Instance.new("TextLabel")
 panel.Name = "RangeReadout"
 panel.AnchorPoint = Vector2.new(0, 0)
-panel.Position = UDim2.fromOffset(18, 82)
+panel.Position = UDim2.fromOffset(12, 220)
 panel.Size = UDim2.fromOffset(310, 106)
 panel.BackgroundColor3 = Color3.fromRGB(19, 36, 55)
 panel.BackgroundTransparency = 0.12
 panel.BorderSizePixel = 0
 panel.Font = Enum.Font.GothamBold
-panel.Text = "STUDIO RANGE GUIDE [V]\nOFF\nPress V to cycle Baton > UV > Scanner > Off"
+panel.Text = "STUDIO RANGE GUIDE [F2]\nOFF\nPress F2 to cycle Baton > UV > Scanner > Off"
 panel.TextColor3 = Color3.fromRGB(230, 238, 245)
 panel.TextSize = 14
 panel.TextWrapped = true
 panel.TextXAlignment = Enum.TextXAlignment.Left
 panel.TextYAlignment = Enum.TextYAlignment.Center
-panel.Visible = true
+panel.Visible = false
 panel.Parent = screenGui
 
 local padding = Instance.new("UIPadding")
@@ -109,7 +109,8 @@ local function updateSelection()
 	if selectedIndex == 0 then
 		selectedItem = nil
 		rangeSphere.Visible = false
-		panel.Text = "STUDIO RANGE GUIDE [V]\nOFF\nPress V to cycle Baton > UV > Scanner > Off"
+		panel.Visible = false
+		panel.Text = "STUDIO RANGE GUIDE [F2]\nOFF\nPress F2 to cycle Baton > UV > Scanner > Off"
 		panel.TextColor3 = Color3.fromRGB(230, 238, 245)
 		return
 	end
@@ -119,9 +120,10 @@ local function updateSelection()
 	rangeSphere.Radius = item.rangeStuds
 	rangeSphere.Color3 = item.color
 	rangeSphere.Visible = true
+	panel.Visible = true
 	local previewNote = if item.previewOnly then " (preview only)" else ""
 	panel.Text = string.format(
-		"STUDIO RANGE GUIDE [V]\n%s%s | max %.1f studs\nAim at Mimic or Student to measure",
+		"STUDIO RANGE GUIDE [F2]\n%s%s | max %.1f studs\nAim at Mimic or Student to measure",
 		item.label,
 		previewNote,
 		item.rangeStuds
@@ -161,7 +163,7 @@ local function getAimedNpc(): Model?
 end
 
 UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-	if gameProcessed or input.KeyCode ~= Enum.KeyCode.V then
+	if gameProcessed or input.KeyCode ~= Enum.KeyCode.F2 then
 		return
 	end
 
@@ -191,7 +193,7 @@ task.spawn(function()
 					local statusColor = if inRange then Color3.fromRGB(130, 230, 170) else Color3.fromRGB(255, 145, 125)
 					local previewPrefix = if item.previewOnly then "PREVIEW ONLY | " else ""
 					panel.Text = string.format(
-						"STUDIO RANGE GUIDE [V]\n%s%s | max %.1f studs\n%s%s: %.1f / %.1f studs",
+						"STUDIO RANGE GUIDE [F2]\n%s%s | max %.1f studs\n%s%s: %.1f / %.1f studs",
 						item.label,
 						if item.previewOnly then " (preview)" else "",
 						item.rangeStuds,
@@ -203,7 +205,7 @@ task.spawn(function()
 					panel.TextColor3 = statusColor
 				else
 					panel.Text = string.format(
-						"STUDIO RANGE GUIDE [V]\n%s | max %.1f studs\nAim directly at an NPC (clear line of sight)",
+						"STUDIO RANGE GUIDE [F2]\n%s | max %.1f studs\nAim directly at an NPC (clear line of sight)",
 						item.label,
 						item.rangeStuds
 					)
@@ -212,7 +214,7 @@ task.spawn(function()
 			else
 				rangeSphere.Adornee = nil
 				rangeSphere.Visible = false
-				panel.Text = string.format("STUDIO RANGE GUIDE [V]\n%s | max %.1f studs\nWaiting for character...", item.label, item.rangeStuds)
+				panel.Text = string.format("STUDIO RANGE GUIDE [F2]\n%s | max %.1f studs\nWaiting for character...", item.label, item.rangeStuds)
 				panel.TextColor3 = item.color
 			end
 		end

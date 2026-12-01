@@ -51,7 +51,7 @@ local survivorHelp = require(server:WaitForChild("SurvivorHelp"))
 
 local campus = Workspace:FindFirstChild("FNABK_Campus_PixelBuildings_PhaseC_v6")
 assert(campus and campus:IsA("Model"), "Selected campus v6 is missing from Workspace")
-local map, mimic, student = grayboxMap.Build(Workspace, config.mimicHealth)
+local map, mimic, student = grayboxMap.Build(Workspace, config.mimicHealth, config.enableLegacyA01Missions)
 campusGameplayAdapter.Place(map, campus)
 task.spawn(function()
 	-- ponytail: choose once at startup; replace with reviewed encounter rotation.
@@ -68,10 +68,12 @@ local gunshot = Instance.new("BindableEvent")
 combatService.Start(map, mimic, config, function(player, amount) return applyPlayerDamage(player, amount) end)
 uvService.Start(map, mimic, config)
 scannerService.Start(map, config)
-a3PuzzleService.Start(map, config)
-crateInteractionService.Start(map, config)
-libraryInvestigationService.Start(map, config)
-b4GeneratorService.Start(map, config)
+if config.enableLegacyA01Missions then
+	a3PuzzleService.Start(map, config)
+	crateInteractionService.Start(map, config)
+	libraryInvestigationService.Start(map, config)
+	b4GeneratorService.Start(map, config)
+end
 local waveEvents = Instance.new("BindableEvent")
 waveEvents.Name, waveEvents.Parent = "SurvivalEvents", script
 waveService.Start(map, waveEvents, function(player, amount) return applyPlayerDamage(player, amount) end, gunshot)
@@ -103,18 +105,30 @@ local spawn = map:FindFirstChild("PlayerSpawn")
 if spawn and spawn:IsA("BasePart") then
 	local params = RaycastParams.new()
 	params.RespectCanCollide = true
-	local hit = Workspace:Raycast(spawn.Position + Vector3.new(30, 10, 0), Vector3.new(0, -30, 0), params)
-	if hit then
+	local inward = spawn.CFrame.LookVector
+	local right = spawn.CFrame.RightVector
+	for _, offset in ipairs({
+		inward * 115 + right * 30,
+		inward * 115 - right * 30,
+		inward * 130,
+	}) do
+		local hit = Workspace:Raycast(spawn.Position + offset + Vector3.new(0, 10, 0), Vector3.new(0, -30, 0), params)
+		if not hit or not hit.Instance:IsDescendantOf(campus) then continue end
 		local position = hit.Position + Vector3.new(0, 1.6, 0)
 		local overlap = OverlapParams.new()
 		overlap.RespectCanCollide = true
 		if #Workspace:GetPartBoundsInBox(CFrame.new(position), Vector3.new(2, 3, 2), overlap) == 0 then
 			ambushCreature.Start(map, position, playerLife.ApplyDamage, gunshot, ReplicatedStorage.FNABKRemotes.WaveNotice, ReplicatedStorage.FNABKRoundState.RoundStatus)
+			break
 		end
 	end
-	for _, offset in ipairs({ Vector3.new(0, 0, 45), Vector3.new(0, 0, -45), Vector3.new(45, 0, 0), Vector3.new(-45, 0, 0) }) do
+	for _, offset in ipairs({
+		inward * 140,
+		inward * 125 - right * 45,
+		inward * 125 + right * 45,
+	}) do
 		local machineHit = Workspace:Raycast(spawn.Position + offset + Vector3.new(0, 10, 0), Vector3.new(0, -30, 0), params)
-		if not machineHit then continue end
+		if not machineHit or not machineHit.Instance:IsDescendantOf(campus) then continue end
 		local position = machineHit.Position + Vector3.new(0, 2.1, 0)
 		local overlap = OverlapParams.new()
 		overlap.RespectCanCollide = true
@@ -125,4 +139,4 @@ if spawn and spawn:IsA("BasePart") then
 	end
 end
 
-print(string.format("[FNABK] Campus v6 ready; A3, Library, B4, Gate and revive slices enabled; design round=%ds", config.roundDurationSeconds))
+print(string.format("[FNABK] Campus v6 ready; survival loop active (legacyA01=%s)", tostring(config.enableLegacyA01Missions)))

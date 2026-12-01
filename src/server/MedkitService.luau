@@ -18,7 +18,10 @@ local SurvivorTrade = require(script.Parent:WaitForChild("SurvivorTrade"))
 type MedkitConfig = {
 	medkitHealAmount: number,
 	medkitPickupRangeStuds: number,
+	wrongfulHitTrustPenalty: number?,
+	wrongfulHitAlertIncrease: number?,
 }
+type FirearmEntry = { id: string, tool: Tool, state: Firearm.State, reloadVersion: number }
 
 local MedkitService = {}
 
@@ -83,14 +86,139 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 	local lastConsume: { [Player]: number } = {}
 	local bandaging: { [Player]: { id: string } } = {}
 	local lastShare: { [Player]: number } = {}
+	local lastStorage: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
+	local lastGun: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
+	local lastMedkit: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
+	local repairHoldMaps: { { [Player]: number } } = {}
 	local revisions: { [Player]: number } = {}
-	local firearms: { [Player]: { [string]: { id: string, tool: Tool, state: Firearm.State, reloadVersion: number } } } = {}
-	local absentFirearms: { [number]: { [string]: { id: string, tool: Tool, state: Firearm.State, reloadVersion: number } } } = {}
+	local firearms: { [Player]: { [string]: FirearmEntry } } = {}
+	local absentFirearms: { [number]: { [string]: FirearmEntry } } = {}
+	local absentTokens: { [number]: number } = {}
 	local bags = {}
-	local worldWeapons = {}
+	local worldWeapons: { [BasePart]: { id: string, kind: string, entry: FirearmEntry? } } = {}
 	local worldSupplies = {}
 	local heldWeapons = Instance.new("Folder")
 	heldWeapons.Name, heldWeapons.Parent = "FNABKDisconnectedFirearms", ServerStorage
+	local ammunition = Instance.new("Folder")
+	ammunition.Name = "Ammunition"
+	ammunition.Parent = map
+	local function resolveDropPosition(position: Vector3?): Vector3?
+		local base = roundState:FindFirstChild("ActiveBase")
+		local points = Workspace:FindFirstChild("FNABKBaseClaimPoints")
+		local anchor = base and base:IsA("StringValue") and points and points:FindFirstChild(base.Value)
+		local spawn = map:FindFirstChild("PlayerSpawn")
+		local fallback = if anchor and anchor:IsA("BasePart") then anchor.Position + Vector3.new(0, 2, 0) else nil
+		local spawnPosition = if spawn and spawn:IsA("BasePart") then spawn.Position + Vector3.new(0, 2, 0) else nil
+		local candidate = position or Vector3.new(0, Workspace.FallenPartsDestroyHeight - 100, 0)
+		return BagLocation.resolve(candidate, Workspace.FallenPartsDestroyHeight, fallback, spawnPosition)
+	end
+	local function sanitizeVisual(root: Instance)
+		for _, child in ipairs(root:GetDescendants()) do
+			if child:IsA("LuaSourceContainer")
+				or child:IsA("Sound")
+				or child:IsA("Light")
+				or child:IsA("Smoke")
+				or child:IsA("Fire")
+				or child:IsA("ParticleEmitter")
+				or child:IsA("WeldConstraint")
+				or child:IsA("Weld")
+				or child:IsA("ManualWeld")
+				or child:IsA("GuiBase")
+				or child:IsA("Camera")
+				or child:IsA("RemoteEvent")
+				or child:IsA("RemoteFunction")
+				or child:IsA("BindableEvent")
+				or child:IsA("BindableFunction") then
+				child:Destroy()
+			end
+		end
+	end
+	local function attachPickupHighlight(target: Instance)
+		if target:FindFirstChild("FNABKPickupHighlight") then return end
+		local highlight = Instance.new("Highlight")
+		highlight.Name = "FNABKPickupHighlight"
+		highlight.FillColor = Color3.fromRGB(29, 144, 127)
+		highlight.FillTransparency = 0.85
+		highlight.OutlineColor = Color3.fromRGB(220, 239, 234)
+		highlight.OutlineTransparency = 0.2
+		highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+		highlight.Adornee = target
+		highlight.Parent = target
+	end
+	local function cloneWeaponHandle(asset: string?): BasePart
+		local library = ServerStorage:FindFirstChild("FNABK_UserStarterTools_20261104")
+		local original = if asset and library then library:FindFirstChild(asset) else nil
+		local source = original and original:FindFirstChild("Handle")
+		local handle = if source and source:IsA("BasePart") then source:Clone() else Instance.new("Part")
+		sanitizeVisual(handle)
+		handle.Name, handle.Anchored, handle.CanCollide, handle.CanTouch, handle.CanQuery, handle.Massless = "Handle", false, false, false, false, true
+		return handle
+	end
+	local function spawnWeaponPickup(kind: string, position: Vector3, asset: string?, existing: FirearmEntry?)
+		local pickup = Instance.new("Part")
+		local weaponId = if existing then existing.id else HttpService:GenerateGUID(false)
+		worldWeapons[pickup] = { id = weaponId, kind = kind, entry = existing }
+		pickup.Destroying:Connect(function() worldWeapons[pickup] = nil end)
+		pickup.Name, pickup.Size = kind .. "Pickup", Vector3.new(1.5, 1, 1)
+		pickup.Position = position
+		pickup.Anchored, pickup.CanCollide, pickup.CastShadow = true, false, false
+		pickup.Color, pickup.Parent = Color3.fromRGB(45, 47, 51), ammunition
+		if existing then
+			existing.reloadVersion += 1
+			Firearm.cancelReload(existing.state)
+			existing.tool:SetAttribute("Reloading", false)
+			existing.tool.Parent = pickup
+		end
+		local visualAsset = asset or (if kind == "Pistol" then "Handgun" elseif kind == "Rifle" then "M16A4" else "Shotgun")
+		local library = ServerStorage:FindFirstChild("FNABK_UserStarterTools_20261104")
+		local original = library and library:FindFirstChild(visualAsset)
+		local source = original and original:FindFirstChild("Handle")
+		if source and source:IsA("BasePart") then
+			local display = source:Clone()
+			sanitizeVisual(display)
+			display.Name = "WeaponVisual"
+			display.Anchored, display.CanCollide, display.CanTouch, display.CanQuery, display.CastShadow = true, false, false, false, false
+			display.CFrame = pickup.CFrame * CFrame.Angles(0, math.rad(35), math.rad(15))
+			display.Parent = pickup
+			pickup.Transparency = 1
+			attachPickupHighlight(display)
+		else
+			attachPickupHighlight(pickup)
+		end
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.ActionText, prompt.ObjectText = "Pick up", kind
+		prompt.MaxActivationDistance, prompt.RequiresLineOfSight = 6, false
+		prompt.Parent = pickup
+		prompt.Triggered:Connect(function(player)
+			local owned = firearms[player]
+			if not owned or owned[kind] or not pickup.Parent or roundStatus.Value ~= "Running" then return end
+			local character, _, root = activeCharacter(player)
+			if not character or not root or (root.Position - pickup.Position).Magnitude > 6 then return end
+			local params = RaycastParams.new()
+			params.FilterType, params.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { character }
+			local origin = root.Position + Vector3.new(0, 1.5, 0)
+			local hit = Workspace:Raycast(origin, pickup.Position - origin, params)
+			if not hit or hit.Instance ~= pickup then return end
+			local backpack = player:FindFirstChildOfClass("Backpack")
+			if not backpack then return end
+			if existing then
+				owned[kind] = existing
+				existing.tool.Parent = backpack
+			else
+				local tool = Instance.new("Tool")
+				tool.Name, tool.CanBeDropped = kind, false
+				local handle = cloneWeaponHandle(asset)
+				handle.Parent = tool
+				local state = Firearm.new(kind)
+				local entry: FirearmEntry = { id = weaponId, tool = tool, state = state, reloadVersion = 0 }
+				owned[kind] = entry
+				tool:SetAttribute("Loaded", 0)
+				tool.Unequipped:Connect(function() entry.reloadVersion += 1; Firearm.cancelReload(state); tool:SetAttribute("Reloading", false) end)
+				tool.Parent = backpack
+			end
+			pickup:Destroy()
+		end)
+	end
 	local function refreshNeeds(player: Player)
 		player:SetAttribute("FNABKFood", needs[player].food)
 		player:SetAttribute("FNABKWater", needs[player].water)
@@ -117,13 +245,7 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 		local slots = inventories[player]
 		local weapons = firearms[player]
 		if not slots or not weapons or (#slots == 0 and not next(weapons)) then return end
-		local base = roundState:FindFirstChild("ActiveBase")
-		local points = Workspace:FindFirstChild("FNABKBaseClaimPoints")
-		local anchor = base and base:IsA("StringValue") and points and points:FindFirstChild(base.Value)
-		local spawn = map:FindFirstChild("PlayerSpawn")
-		local fallback = if anchor and anchor:IsA("BasePart") then anchor.Position + Vector3.new(0, 2, 0) else nil
-		local spawnPosition = if spawn and spawn:IsA("BasePart") then spawn.Position + Vector3.new(0, 2, 0) else nil
-		local bagPosition = BagLocation.resolve(position, Workspace.FallenPartsDestroyHeight, fallback, spawnPosition)
+		local bagPosition = resolveDropPosition(position)
 		if not bagPosition then warn("[FNABK] Recovery bag retained in inventory: no safe location"); return end
 		local bag = Instance.new("Part")
 		bag.Name, bag.Size, bag.Position = "RecoveryBag", Vector3.new(2, 1, 1.5), bagPosition
@@ -163,7 +285,7 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 		end)
 		local weaponPrompt = Instance.new("ProximityPrompt")
 		weaponPrompt.ActionText, weaponPrompt.ObjectText = "Take weapon", player.DisplayName .. "'s bag"
-		weaponPrompt.KeyboardKeyCode, weaponPrompt.MaxActivationDistance, weaponPrompt.RequiresLineOfSight = Enum.KeyCode.F, 6, false
+		weaponPrompt.KeyboardKeyCode, weaponPrompt.MaxActivationDistance, weaponPrompt.RequiresLineOfSight = Enum.KeyCode.V, 6, false
 		weaponPrompt.Enabled, weaponPrompt.Parent = next(bagWeapons) ~= nil, bag
 		weaponPrompt.Triggered:Connect(function(taker: Player)
 			local character, _, root = activeCharacter(taker)
@@ -188,6 +310,7 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 		local session = sessions:get(player.UserId)
 		inventories[player] = session.items
 		needs[player] = session.needs
+		absentTokens[player.UserId] = (absentTokens[player.UserId] or 0) + 1
 		local restored = absentFirearms[player.UserId] or {}
 		absentFirearms[player.UserId] = nil
 		firearms[player] = restored
@@ -204,17 +327,42 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 	Players.PlayerAdded:Connect(register)
 	Players.PlayerRemoving:Connect(function(player)
 		bandaging[player] = nil
+		for _, holds in ipairs(repairHoldMaps) do holds[player] = nil end
 		local owned = firearms[player]
-		if owned then
+		if owned and next(owned) ~= nil then
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			local lastPosition = if root and root:IsA("BasePart") then root.Position else nil
 			for _, entry in pairs(owned) do
 				entry.reloadVersion += 1
 				Firearm.cancelReload(entry.state)
 				entry.tool:SetAttribute("Reloading", false)
 				entry.tool.Parent = heldWeapons
 			end
-			absentFirearms[player.UserId] = owned
+			local userId = player.UserId
+			local token = (absentTokens[userId] or 0) + 1
+			absentTokens[userId] = token
+			absentFirearms[userId] = owned
+			-- 60s reconnect grace before releasing unique firearms back into the world.
+			task.delay(60, function()
+				if absentTokens[userId] ~= token or absentFirearms[userId] ~= owned or not map.Parent then return end
+				absentFirearms[userId] = nil
+				local dropBase = resolveDropPosition(lastPosition)
+				if not dropBase then
+					warn("[FNABK] Absent firearms retained: no safe drop location")
+					absentFirearms[userId] = owned
+					return
+				end
+				local index = 0
+				for kind, entry in pairs(owned) do
+					owned[kind] = nil
+					spawnWeaponPickup(kind, dropBase + Vector3.new(index * 2, 0, 0), nil, entry)
+					index += 1
+				end
+			end)
 		end
-		inventories[player] = nil; needs[player] = nil; lastSync[player] = nil; lastConsume[player] = nil; lastShare[player] = nil; revisions[player] = nil; firearms[player] = nil
+		inventories[player] = nil; needs[player] = nil; lastSync[player] = nil; lastConsume[player] = nil; lastShare[player] = nil
+		lastStorage[player] = nil; lastGun[player] = nil; lastMedkit[player] = nil
+		revisions[player] = nil; firearms[player] = nil
 	end)
 	for _, player in ipairs(Players:GetPlayers()) do
 		register(player)
@@ -258,6 +406,7 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 			barricade.Name, barricade.Size, barricade.CFrame = "B1Barricade", Vector3.new(5.8, 7.5, .6), closed
 			barricade.Anchored, barricade.CanCollide, barricade.Color = true, false, Color3.fromRGB(101, 79, 55)
 			barricade.Transparency, barricade.Parent = 1, map
+			barricade.CanQuery = barricade.CanCollide
 			local state = Barricade.new()
 			defenseState, defensePart = state, barricade
 			local frame = Instance.new("Folder")
@@ -276,6 +425,7 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 				barricade:SetAttribute("Health", state.health)
 				barricade:SetAttribute("Installed", state.installed)
 				barricade.CanCollide = state.installed and state.health > 0
+				barricade.CanQuery = barricade.CanCollide -- firearm rays pass through a destroyed/uninstalled barricade
 				barricade.Transparency = if barricade.CanCollide then .15 else 1
 				for _, post in ipairs(frame:GetChildren()) do if post:IsA("BasePart") then post.Transparency = if state.installed and state.health == 0 then 0 else 1 end end
 				prompt.ActionText = if not state.installed then "Install: 3 scrap + 1 cloth" elseif state.health < 100 then "Repair: 2 scrap" else "Barricade intact"
@@ -335,6 +485,9 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 		prompt.Triggered:Connect(function(player) if storageAccess(player, anchor.Name) then sendStorage(player, anchor.Name, true) end end)
 	end
 	storageRemote.OnServerEvent:Connect(function(player, action, name, slot, revision)
+		local now = os.clock()
+		if now - (lastStorage[player] or -math.huge) < 0.15 then return end
+		lastStorage[player] = now
 		if type(name) ~= "string" or not storages[name] or not storageAccess(player, name) or type(revision) ~= "number" then return end
 		local inventory = inventories[player]
 		if not inventory then return end
@@ -470,7 +623,8 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 				feedback:FireClient(player, "QuestComplete", "Water delivered; Trust " .. trust.Value)
 			else feedback:FireClient(player, "QuestUnavailable", "Need 1 water") end
 		end)
-		local repairHolds: { [Player]: number } = {}
+		local repairHolds: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
+		table.insert(repairHoldMaps, repairHolds)
 		local function canRepair(player: Player): boolean
 			local character, _, playerRoot = activeCharacter(player)
 			if roundStatus.Value ~= "Running" or student:GetAttribute("StudentState") == "Incapacitated"
@@ -524,6 +678,9 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 		inventorySnapshot:FireClient(player, Inventory.summary(inventories[player]), revisions[player])
 	end)
 	consume.OnServerEvent:Connect(function(player: Player, kind: unknown, slot: unknown, revision: unknown)
+		local now = os.clock()
+		if now - (lastConsume[player] or -math.huge) < 0.2 then return end
+		lastConsume[player] = now
 		if kind == "DiscardEmptyAmmo" then
 			local slots = inventories[player]
 			if roundStatus.Value ~= "Running" or not activeCharacter(player) or not slots
@@ -542,9 +699,6 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 			return
 		end
 		if kind ~= "Food" and kind ~= "Water" and kind ~= "Cloth" and kind ~= "Bandage" then return end
-		local now = os.clock()
-		if now - (lastConsume[player] or -math.huge) < 0.2 then return end
-		lastConsume[player] = now
 		local slots, state = inventories[player], needs[player]
 		local _, humanoid = activeCharacter(player)
 		if roundStatus.Value ~= "Running" or not slots or not state or not humanoid
@@ -561,13 +715,19 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 			local use = { id = itemId }
 			bandaging[player] = use
 			local previousHealth, interrupted = humanoid.Health, false
-			local connection = humanoid.HealthChanged:Connect(function(value)
-				if value < previousHealth then interrupted = true end
+			local connection: RBXScriptConnection
+			connection = humanoid.HealthChanged:Connect(function(value)
+				if value < previousHealth then
+					interrupted = true
+					if bandaging[player] == use then bandaging[player] = nil end
+					connection:Disconnect()
+					shareFeedback:FireClient(player, "Bandage interrupted")
+				end
 				previousHealth = value
 			end)
 			shareFeedback:FireClient(player, "Using bandage (3 seconds)")
 			task.delay(3, function()
-				connection:Disconnect()
+				if connection.Connected then connection:Disconnect() end
 				if bandaging[player] ~= use then return end
 				bandaging[player] = nil
 				local _, current = activeCharacter(player)
@@ -657,12 +817,50 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 		if typeof(first) == "Vector3" then first else Vector3.new(-46, 0.6, -15) + layout.a3,
 		if typeof(second) == "Vector3" then second else Vector3.new(38, 0.6, -28) + layout.b4,
 	}
+	local SUPPLY_TEMPLATES: { [string]: string } = {
+		Medkit = "MedicalKit",
+		Food = "CannedFood",
+		Water = "WaterBottle",
+		Scrap = "ScrapMetal",
+		Cloth = "Gauze",
+	}
 	local function registerPickup(box: BasePart, visual: Model?, kind: string?, rounds: number?, unmarked: boolean?, supplyPoint: string?, itemId: string?)
 		kind = kind or "Medkit"
 		local item = { id = itemId or HttpService:GenerateGUID(false), kind = kind, rounds = rounds }
 		worldSupplies[box] = { item = item, point = supplyPoint, slot = box:GetAttribute("SupplySlot"),
 			unmarked = unmarked == true, visual = if visual then visual.Name else nil }
 		box.Destroying:Connect(function() worldSupplies[box] = nil end)
+		if visual then
+			attachPickupHighlight(visual)
+		else
+			local templateName = SUPPLY_TEMPLATES[kind :: string]
+			local campusModel = Workspace:FindFirstChild("FNABK_Campus_PixelBuildings_PhaseC_v6")
+			local propsFolder = campusModel and campusModel:FindFirstChild("CuratedUserProps_20261104")
+			local template = if templateName and propsFolder then propsFolder:FindFirstChild(templateName) else nil
+			if template and template:IsA("Model") then
+				local propVisual = template:Clone()
+				propVisual.Name = "SupplyVisual"
+				sanitizeVisual(propVisual)
+				for _, desc in ipairs(propVisual:GetDescendants()) do
+					if desc:IsA("BasePart") then
+						desc.Anchored, desc.CanCollide, desc.CanTouch, desc.CanQuery, desc.CastShadow = true, false, false, false, false
+					end
+				end
+				local _, size = propVisual:GetBoundingBox()
+				local maxExtent = math.max(size.X, size.Y, size.Z)
+				if maxExtent > 0 then
+					propVisual:ScaleTo(propVisual:GetScale() * (1.5 / maxExtent))
+				end
+				propVisual:PivotTo(box.CFrame)
+				propVisual.Parent = box
+				box.Transparency = 1
+				attachPickupHighlight(propVisual)
+			else
+				box.Material = Enum.Material.Metal
+				box.CastShadow = false
+				attachPickupHighlight(box)
+			end
+		end
 		local marker = Instance.new("BillboardGui")
 		marker.Name = "Marker"
 		marker.Size = UDim2.fromOffset(110, 28)
@@ -702,7 +900,7 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 			params.IgnoreWater = true
 			local origin = root.Position + Vector3.new(0, 1.5, 0)
 			local hit = Workspace:Raycast(origin, box.Position - origin, params)
-			if not hit or hit.Instance ~= box then
+			if not hit or (hit.Instance ~= box and not (visual ~= nil and hit.Instance:IsDescendantOf(visual))) then
 				feedback:FireClient(player, "MedkitRejected", "Item is blocked")
 				return
 			end
@@ -720,7 +918,7 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 			refresh(player)
 			-- ponytail: keep the prompt briefly for racing pickups; replace with item-ID requests for reliable late feedback.
 			task.delay(1, function() if visual then visual:Destroy() else box:Destroy() end end)
-			feedback:FireClient(player, if kind == "Medkit" then "MedkitPickedUp" else "SupplyPickedUp", if kind == "Medkit" then "Press R to heal" else kind .. " collected")
+			feedback:FireClient(player, if kind == "Medkit" then "MedkitPickedUp" else "SupplyPickedUp", if kind == "Medkit" then "Press H to heal" else kind .. " collected")
 		end)
 	end
 	local dailyFolder = Instance.new("Folder")
@@ -872,9 +1070,6 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 	end
 	Players.PlayerAdded:Connect(addSharedStarterSupplies)
 	for _, player in ipairs(Players:GetPlayers()) do addSharedStarterSupplies(player) end
-	local ammunition = Instance.new("Folder")
-	ammunition.Name = "Ammunition"
-	ammunition.Parent = map
 	-- ponytail: three native placeholder boxes near B4; replace placement with the daily supply system.
 	for index, spec in ipairs({ { "PistolAmmo", 20 }, { "ShotgunAmmo", 10 }, { "RifleAmmo", 30 } }) do
 		local box = Instance.new("Part")
@@ -887,51 +1082,17 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 		registerPickup(box, nil, spec[1] :: string, spec[2] :: number)
 	end
 	-- ponytail: temporary pickups near B4; replace with world item ownership and persistence.
-	for _, spec in ipairs({ { "Pistol", "Handgun", -3 }, { "Rifle", "M16A4", -6 }, { "Shotgun", "Shotgun", -9 } }) do
-	local kind, asset, offset = spec[1] :: string, spec[2] :: string, spec[3] :: number
-	local pickup = Instance.new("Part")
-	local weaponId = HttpService:GenerateGUID(false)
-	worldWeapons[pickup] = { id = weaponId, kind = kind }
-	pickup.Destroying:Connect(function() worldWeapons[pickup] = nil end)
-	pickup.Name, pickup.Size = kind .. "Pickup", Vector3.new(1.5, 1, 1)
-	pickup.Position = positions[2] + Vector3.new(offset, 0, 0)
-	pickup.Anchored, pickup.CanCollide = true, false
-	pickup.Color, pickup.Parent = Color3.fromRGB(45, 47, 51), ammunition
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText, prompt.ObjectText = "Pick up", kind
-	prompt.MaxActivationDistance, prompt.RequiresLineOfSight = 6, false
-	prompt.Parent = pickup
-	prompt.Triggered:Connect(function(player)
-		local owned = firearms[player]
-		if not owned or owned[kind] or not pickup.Parent or roundStatus.Value ~= "Running" then return end
-		local character, _, root = activeCharacter(player)
-		if not character or not root or (root.Position - pickup.Position).Magnitude > 6 then return end
-		local params = RaycastParams.new()
-		params.FilterType, params.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { character }
-		local origin = root.Position + Vector3.new(0, 1.5, 0)
-		local hit = Workspace:Raycast(origin, pickup.Position - origin, params)
-		if not hit or hit.Instance ~= pickup then return end
-		local backpack = player:FindFirstChildOfClass("Backpack")
-		if not backpack then return end
-		local tool = Instance.new("Tool")
-		tool.Name, tool.CanBeDropped = kind, false
-		local library = ServerStorage:FindFirstChild("FNABK_UserStarterTools_20261104")
-		local original = library and library:FindFirstChild(asset)
-		local source = original and original:FindFirstChild("Handle")
-		local handle = if source and source:IsA("BasePart") then source:Clone() else Instance.new("Part")
-		for _, child in ipairs(handle:GetDescendants()) do child:Destroy() end
-		handle.Name, handle.Anchored, handle.CanCollide, handle.CanTouch, handle.CanQuery, handle.Massless = "Handle", false, false, false, false, true
-		handle.Parent = tool
-		local state = Firearm.new(kind)
-		local entry = { id = weaponId, tool = tool, state = state, reloadVersion = 0 }
-		owned[kind] = entry
-		tool:SetAttribute("Loaded", 0)
-		tool.Unequipped:Connect(function() entry.reloadVersion += 1; Firearm.cancelReload(state); tool:SetAttribute("Reloading", false) end)
-		tool.Parent = backpack
-		pickup:Destroy()
-	end)
+	for _, spec in ipairs({
+		{ "Pistol", "Handgun", Vector3.new(-2, 0.35, 4) },
+		{ "Rifle", "M16A4", Vector3.new(1, 0.35, 4) },
+		{ "Shotgun", "Shotgun", Vector3.new(4, 0.35, 4) },
+	}) do
+		spawnWeaponPickup(spec[1] :: string, positions[2] + (spec[3] :: Vector3), spec[2] :: string, nil)
 	end
 	gunRequest.OnServerEvent:Connect(function(player, action, direction)
+		local now = os.clock()
+		if now - (lastGun[player] or -math.huge) < 0.15 then return end
+		lastGun[player] = now
 		local owned, slots = firearms[player], inventories[player]
 		local character, _, root = activeCharacter(player)
 		if roundStatus.Value ~= "Running" or not owned or not slots or not character or not root then return end
@@ -982,9 +1143,15 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 			sound:Play()
 			Debris:AddItem(sound, 3)
 			local params = RaycastParams.new()
-			params.FilterType, params.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { character }
+			local filter: { Instance } = { character }
+			local claimPoints = Workspace:FindFirstChild("FNABKBaseClaimPoints")
+			if claimPoints then table.insert(filter, claimPoints) end
+			-- Do not set RespectCanCollide: enemy parts are CanCollide=false and must remain hittable.
+			params.FilterType, params.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, filter
 			local origin = root.Position + Vector3.new(0, 1.5, 0)
-			local aim = CFrame.lookAt(Vector3.zero, direction.Unit)
+			local unitDirection = direction.Unit
+			-- lookAt with a parallel up vector yields NaN axes (straight up/down shots).
+			local aim = CFrame.lookAt(Vector3.zero, unitDirection, if math.abs(unitDirection.Y) > 0.99 then Vector3.xAxis else Vector3.yAxis)
 			local totals: { [Model]: number } = {}
 			local pellets = if state.kind == "Shotgun" then 6 else 1
 			for i = 1, pellets do
@@ -1003,6 +1170,7 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 				end
 			end
 			local wrongful = false
+			local defeatedAny, lastHitHealth: number? = false, nil
 			for instance, damage in pairs(totals) do
 				local target = Players:GetPlayerFromCharacter(instance)
 				if target and target ~= player and damage > 0 then applyDamage(target, 5)
@@ -1011,13 +1179,30 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 					if hit then SurvivorDefense.attacked(instance, player, applyDamage) end
 					wrongful = hit or wrongful
 				else
-					EnemyHealth.damage(instance, damage)
+					local remaining = EnemyHealth.damage(instance, damage)
+					if remaining and remaining <= 0 then
+						defeatedAny = true
+						for _, descendant in ipairs(instance:GetDescendants()) do
+							if descendant:IsA("BasePart") and descendant.Name ~= "Root" then
+								descendant.Color, descendant.Material = Color3.fromRGB(35, 41, 47), Enum.Material.Slate
+							end
+						end
+					elseif remaining then
+						lastHitHealth = remaining
+					end
 				end
 			end
+			if defeatedAny then feedback:FireClient(player, "Defeated")
+			elseif lastHitHealth then feedback:FireClient(player, "Hit", string.format("%d HP", lastHitHealth)) end
 			if wrongful then
-				local trust = roundState:FindFirstChild("Trust")
-				if trust and trust:IsA("IntValue") then trust.Value = math.max(0, trust.Value - 10) end
-				feedback:FireClient(player, "WrongfulHit", "Survivor hit")
+				trust.Value = math.max(0, trust.Value - (config.wrongfulHitTrustPenalty or 10))
+				local alert = roundState:FindFirstChild("Alert")
+				if alert and alert:IsA("IntValue") then
+					alert.Value += config.wrongfulHitAlertIncrease or 1
+					feedback:FireClient(player, "WrongfulHit", string.format("Trust %d | Alert %d", trust.Value, alert.Value))
+				else
+					feedback:FireClient(player, "WrongfulHit", "Survivor hit")
+				end
 			end
 		end
 	end)
@@ -1050,6 +1235,9 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 	end
 
 	request.OnServerEvent:Connect(function(player: Player)
+		local now = os.clock()
+		if now - (lastMedkit[player] or -math.huge) < 0.15 then return end
+		lastMedkit[player] = now
 		local _, humanoid = activeCharacter(player)
 		if roundStatus.Value ~= "Running" or not humanoid then
 			feedback:FireClient(player, "MedkitRejected")
@@ -1065,7 +1253,7 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 			feedback:FireClient(player, "MedkitUsed", string.format("+%d HP", math.floor(humanoid.Health - before + 0.5)))
 		end
 	end)
-	print("[FNABK][Medkit] Pickups ready; R heals the carrier")
+	print("[FNABK][Medkit] Pickups ready; H heals the carrier")
 	local function snapshotSupplies()
 		local buildings, bagSnapshots, carried, pickups, supplies = {}, {}, {}, {}, {}
 		local now = os.clock()
@@ -1102,7 +1290,15 @@ function MedkitService.Start(map: Folder, config: MedkitConfig, applyDamage: (Pl
 		end
 		for pickup, record in pairs(worldWeapons) do
 			local p = pickup.Position
-			table.insert(pickups, { id = record.id, kind = record.kind, loaded = 0, cooldown = 0, position = { p.X, p.Y, p.Z } })
+			local saved = if record.entry then Firearm.snapshot(record.entry.state, now) else nil
+			if record.entry and not saved then return nil end
+			table.insert(pickups, {
+				id = record.id,
+				kind = record.kind,
+				loaded = if saved then saved.loaded else 0,
+				cooldown = if saved then saved.cooldown else 0,
+				position = { p.X, p.Y, p.Z },
+			})
 		end
 		for box, record in pairs(worldSupplies) do
 			local p = box.Position

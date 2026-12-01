@@ -2,6 +2,11 @@
 -- R6/R15 presentation only. Prompts and life-state changes remain server-authoritative.
 local Players = game:GetService("Players")
 local PromptService = game:GetService("ProximityPromptService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local config = require(ReplicatedStorage:WaitForChild("FNABKShared"):WaitForChild("GameConfig"))
+if not config.enablePrivateCustomAnimations then
+	return
+end
 local player = Players.LocalPlayer
 local tracks: { [string]: AnimationTrack } = {}
 local generation = 0

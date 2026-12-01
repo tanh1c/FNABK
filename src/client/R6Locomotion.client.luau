@@ -6,6 +6,9 @@ local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
 local config = require(ReplicatedStorage:WaitForChild("FNABKShared"):WaitForChild("GameConfig"))
+if not config.enablePrivateCustomAnimations then
+	return
+end
 
 local function setup(character: Model)
 	local humanoid = character:WaitForChild("Humanoid", 10)

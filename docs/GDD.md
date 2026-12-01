@@ -59,19 +59,27 @@ Players repeatedly make understandable tradeoffs: gather food or investigate a s
 
 Each student has health, stamina, food, water, a carried inventory and limited respawns. HUD changes immediately show damage, low stamina, hunger, thirst, available interact actions and critical objective states. Positive pickups include food, water, medical items, parts and information (§4.3). No player class is required; a solo player has access to every mandatory ability.
 
-### 3.2 Controls — prototype proposal, PC
+### 3.2 Controls — unified Sprint 1 proposal, PC (CR-018)
 
 | Input | Action | Constraint / feedback |
 |---|---|---|
-| WASD / mouse | Move / aim camera | Third-person, clear reticle |
-| Shift / C | Sprint / toggle crouch | Stamina / quieter movement |
-| E | Interact, pick up, hold to revive | Prompt, hold progress, validated range |
-| Left mouse | Attack with equipped melee weapon or fire an equipped gun; hold for automatic rifle fire | Server-validated cooldown, ammunition and hit/miss feedback |
-| F / Q | UV stun / identity scan | Tool equipped, charge/cooldown feedback |
-| 1–4 / Tab | Select carried tool / inventory and objectives | No network pause |
-| R / Esc | Use medkit / menu | Reject unavailable item; settings accessible |
+| WASD / mouse | Move / aim camera | Third-person, crosshair reticle when a weapon is equipped |
+| Shift / C | Sprint / toggle crouch | Stamina bar / quieter movement |
+| E | Interact, pick up, open storage, claim base, hold to revive | Prompt, hold progress, server-validated range and LOS |
+| Left mouse | Attack with equipped melee weapon or fire an equipped gun; hold for automatic rifle fire | Server-validated cooldown, ammunition, hitmarker and hit/miss feedback |
+| R | Reload equipped firearm | Uses matching ammo box; shotgun reload interruptible to fire |
+| H | Use medkit | Rejects unavailable item or full HP; HUD counter shows remaining kits |
+| Tab / B | Toggle inventory (and storage view when opened) | No network pause |
+| M | Toggle campus objective map | Shows server-supplied rescue station locations and player marker |
+| F / Q | UV stun / identity scan | Server-validated range, LOS, facing and cooldown feedback |
+| G | Rescue station task / send distress signal | Proximity prompt at Power, Frequency and Transmitter stations |
+| P / L | Restore building power / install or repair barricade | Proximity prompts at building power and defense points |
+| V | Take weapon from dropped recovery bag | Proximity prompt when a recovery bag holds firearms |
+| K (and J / Y / U) | Survivor info (`K`), food quest (`J`), daily water (`Y`), equipment repair (`U`) | Proximity prompts near living survivor NPCs |
+| `[` / `]` | Spectate previous / next living teammate | Active while eliminated (clickable Prev/Next buttons also shown) |
+| 1–4 / Esc / F1 | Select carried tool / Roblox menu / toggle Controls Help overlay | Settings accessible; F1 shows full in-game keybind sheet |
 
-These keys are a design proposal, subject to remapping feasibility and testing. The firearm reload key is not yet selected; it must not conflict with the proposed medkit control. Text, icons and sound must not rely on color alone.
+These keys reconcile the earlier reload/medkit/prompt conflicts (see CR-018); final remapping feasibility and playtesting remain pending team review. Text, icons and sound must not rely on color alone.
 
 ### 3.3 Player state and co-op recovery
 
@@ -133,7 +141,7 @@ Values below are **prototype proposals for a 1–2-hour run unless explicitly ma
 | Water | Selected: 100 / 100 | Selected: −1.5 per real minute while alive | Distinct low-water warning |
 | Shared Trust | Selected: initial 100, range 0–100 | Selected: −10 per validated hit or shot against an innocent NPC; +10 for each valid act of helping an NPC or completed side quest | Shared value and NPC response |
 | Movement | — | Walk 12, sprint 19, crouch 7 studs/s | Animation and movement noise |
-| Melee / firearms | — | Selected enemy damage: pistol 25, shotgun up to 60 for a full close-range hit, rifle 35 HP/shot. Selected friendly fire: baton hit or firearm shot deals 5 HP and can down; shotgun pellets count once per shot per teammate. Proposed: baton deals 25 damage to enemies, 4.5-stud range, 0.85 s cooldown. | Distinct hit and miss |
+| Melee / firearms | — | Selected enemy damage: pistol 25, shotgun up to 60 for a full close-range hit, rifle 35 HP/shot. Selected friendly fire: baton hit or firearm shot deals 5 HP and can down; shotgun pellets count once per shot per teammate. Proposed: baton deals 25 damage to enemies, 4.5-stud GDD proposal (currently 7 studs in prototype per CR-015, pending review), 0.85 s cooldown. | Distinct hit and miss |
 | Loaded gun capacity | Selected: pistol 12 / shotgun 6 / rifle 30 rounds | Each uses its own matching ammunition-box type; unused rounds remain in the box | Loaded count and matching-box availability |
 | Fire interval | Selected: pistol 0.4 s / shotgun 1.2 s / rifle 0.15 s between shots | Server rejects firing faster than the selected interval | Fire and cooldown feedback |
 | Reload duration | Selected: pistol 2 s / shotgun 0.7 s per shell / rifle 2.8 s | Shotgun reload can be interrupted to fire loaded shells | Reload progress and loaded count |
@@ -265,7 +273,7 @@ At every Trust tier, players can access information needed for rescue and may qu
      run; locations and lines here are illustrative, not surveyed navigation.
 ```
 
-The existing detached campus model is a candidate, not yet integrated into the runtime gameplay map. Keep existing building floor counts. Verify every route, staircase, door and landing zone in Studio; add hidden basements only after checking geometry and exits. No claimed real-world basement or surveyed layout.
+The campus model `Workspace.FNABK_Campus_PixelBuildings_PhaseC_v6` is now loaded at runtime by the survival prototype (`Bootstrap.server.luau` and `CampusGameplayAdapter.luau`), though full route, staircase, door, landing-zone, and balance verification in live Roblox Studio remains pending. Keep existing building floor counts. Verify every route, staircase, door and landing zone in Studio; add hidden basements only after checking geometry and exits. No claimed real-world basement or surveyed layout.
 
 ### 7.2 Main mission stages
 
@@ -538,4 +546,4 @@ The authoritative acceptance checklist is [SURV-01–SURV-13](ACCEPTANCE.md); ea
 
 **Proposed for team review:** numerical values not explicitly selected; 5-phase pacing; detailed radio stages; inventory slots and recipes; AI sensor ranges; base confirmation and respawn details; save schema and cadence; landing site's exact geometry; detailed boarded-player departure vote interaction; final scope and roles. Illustrative reference names, UI and sketches are not final assets. Team members remain responsible for understanding and defending all AI-assisted work.
 
-**Open decisions requiring review:** grace-period spawn pacing; exact wave duration, scheduled withdrawal timing, stuck-enemy recovery and handling a player waiting to respawn or no eligible players at the wave-start snapshot, enemy mix and spacing; ammunition supply, shotgun spread and enemy prioritization of gunshot noise; remaining departure vote interaction details; the technical failure's precise mechanism and the rescue group's members and resources; survivor cast, exact helping-action eligibility and self-defense against multiple or disconnected attackers; number and placement of enemy encounters; absence/disconnection at rescue; repair and resource balance; accessibility, localization and real asset licensing. See CR-014 for impact on A01 AC-01–AC-11 and [current acceptance criteria](ACCEPTANCE.md) for the survival design. Do not relabel old tests as passing this design. Any course-approved baseline must be reviewed by the student team and instructor as appropriate.
+**Open decisions requiring review:** grace-period spawn pacing; exact wave duration, scheduled withdrawal timing, stuck-enemy recovery and handling a player waiting to respawn or no eligible players at the wave-start snapshot, enemy mix and spacing; ammunition supply, shotgun spread and enemy prioritization of gunshot noise; remaining departure vote interaction details; the technical failure's precise mechanism and the rescue group's members and resources; survivor cast, exact helping-action eligibility and self-defense against multiple or disconnected attackers; number and placement of enemy encounters; absence/disconnection at rescue; repair and resource balance; accessibility, localization and real asset licensing. See [DECISIONS.md](DECISIONS.md) for CR-014 (survival direction and impact on A01 AC-01–AC-11), CR-015 (prototype 7-stud baton range), CR-016 (temporary wave withdrawal presentation), CR-017 (no-base wave fallback around initial spawn), and CR-018 (Sprint 1 P0 stabilization: unified keybinds, public-server host fallback/handoff, 40 s base proposal expiry & decline, `enableLegacyA01Missions = false`, Rojo sync cleanup, and deferred Sprint 2 `EnemyRegistry` stealth refactor) — all pending student-team and instructor review. See [current acceptance criteria](ACCEPTANCE.md) for the survival design. Do not relabel old tests as passing this design. Any course-approved baseline must be reviewed by the student team and instructor as appropriate.

@@ -39,8 +39,29 @@ function CampusGameplayAdapter.Place(map: Folder, campus: Model)
 	for _, item in ipairs(map:GetChildren()) do
 		if item:IsA("BasePart") and item.Name ~= "PlayerSpawn" then item:Destroy() end
 	end
+	local Workspace = game:GetService("Workspace")
 	local spawn = part(map, "PlayerSpawn")
-	spawn.CFrame = gateFrame * CFrame.new(-25, 0.1, 0)
+	local spawnParams = RaycastParams.new()
+	spawnParams.FilterType = Enum.RaycastFilterType.Exclude
+	spawnParams.FilterDescendantsInstances = { map }
+	spawnParams.RespectCanCollide = true
+	local chosenSpawnPos: Vector3? = nil
+	for _, offset in ipairs({
+		Vector3.new(-18, 0.1, -8),
+		Vector3.new(-32, 0.1, -8),
+		Vector3.new(-46, 0.1, -4),
+		Vector3.new(-18, 0.1, 0),
+	}) do
+		local candidate = (gateFrame * CFrame.new(offset)).Position
+		local skyHit = Workspace:Raycast(candidate + Vector3.new(0, 2, 0), Vector3.new(0, 25, 0), spawnParams)
+		local groundHit = Workspace:Raycast(candidate + Vector3.new(0, 5, 0), Vector3.new(0, -10, 0), spawnParams)
+		if not skyHit and groundHit then
+			chosenSpawnPos = Vector3.new(candidate.X, groundHit.Position.Y + 0.1, candidate.Z)
+			break
+		end
+	end
+	local finalSpawnPos = chosenSpawnPos or (gateFrame * CFrame.new(-18, 0.1, -8)).Position
+	spawn.CFrame = CFrame.lookAt(finalSpawnPos, finalSpawnPos - outward)
 
 	local a3 = child(map, "A3")
 	local crate = part(a3, "FuseCrate")
@@ -53,9 +74,11 @@ function CampusGameplayAdapter.Place(map: Folder, campus: Model)
 
 	local suspects = child(child(map, "Library"), "Suspects")
 	for i, name in ipairs({"LibraryStudentA", "LibraryMimic", "LibraryStudentB"}) do
-		local model = child(suspects, name)
-		assert(model:IsA("Model"), name .. " must be a Model")
-		model:PivotTo(CFrame.new(a2Center.X + (i - 2) * 20, 3.3, a2Center.Z - 10))
+		local model = suspects:FindFirstChild(name)
+		if model then
+			assert(model:IsA("Model"), name .. " must be a Model")
+			model:PivotTo(CFrame.new(a2Center.X + (i - 2) * 20, 3.3, a2Center.Z - 10))
+		end
 	end
 	local b4 = child(map, "B4")
 	part(b4, "SpareFuse").Position = Vector3.new(b4Center.X - 10, 1.15, b4Center.Z - 10)
@@ -75,7 +98,10 @@ function CampusGameplayAdapter.Place(map: Folder, campus: Model)
 	local mimic = child(map, "Mimic")
 	local student = child(map, "Student")
 	assert(mimic:IsA("Model") and student:IsA("Model"), "Missing prototype NPCs")
-	mimic:PivotTo(gateFrame * CFrame.new(-48, 2.5, 12))
+	local mimicCandidate = (gateFrame * CFrame.new(-145, 2.5, 10)).Position
+	local mimicGround = Workspace:Raycast(mimicCandidate + Vector3.new(0, 8, 0), Vector3.new(0, -20, 0), spawnParams)
+	local mimicPos = if mimicGround then Vector3.new(mimicCandidate.X, mimicGround.Position.Y + 2.5, mimicCandidate.Z) else mimicCandidate
+	mimic:PivotTo(CFrame.lookAt(mimicPos, mimicPos + outward))
 	student:PivotTo(CFrame.new(a2Center.X, 3.3, a2Center.Z + 10))
 end
 

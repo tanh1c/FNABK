@@ -18,7 +18,11 @@ function Creature.Start(map: Folder, position: Vector3, damage: (Player, number)
 	root.CanCollide, root.Position, root.Parent = false, position, enemy
 	enemy.PrimaryPart, enemy.Parent = root, map
 	local gallery = ServerStorage:FindFirstChild("FNABK_Marketplace_Roster_Gallery_20261104")
-	local display = gallery and gallery:FindFirstChild("Creature 9921746699")
+	local display = gallery and (
+		gallery:FindFirstChild("Creature 10699449494")
+		or gallery:FindFirstChild("Creature 137189209569355")
+		or gallery:FindFirstChild("Creature 9921746699")
+	)
 	local source = display and display:FindFirstChildWhichIsA("Model")
 	if source then
 		local visual = source:Clone()
@@ -28,7 +32,7 @@ function Creature.Start(map: Folder, position: Vector3, damage: (Player, number)
 			elseif item:IsA("Humanoid") then item.DisplayDistanceType, item.EvaluateStateMachine = Enum.HumanoidDisplayDistanceType.None, false end
 		end
 		local _, size = visual:GetBoundingBox()
-		if size.Y > 0 then visual:ScaleTo(visual:GetScale() * 3 / size.Y) end
+		if size.Y > 0 then visual:ScaleTo(visual:GetScale() * 5.2 / size.Y) end
 		visual:PivotTo(root.CFrame)
 		visual.Parent, root.Transparency = enemy, 1
 		for _, part in ipairs(visual:GetDescendants()) do

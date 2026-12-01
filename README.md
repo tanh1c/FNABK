@@ -6,7 +6,7 @@ A 3D low-poly survival horror project built with **Roblox Studio + Luau**. The c
 
 **Project stage:** an unfinished survival prototype with an in-progress campus, inventory, combat, waves and rescue systems. The full five-day run, persistence and multiplayer are not verified. See the [implementation tracker](docs/IMPLEMENTATION_PLAN.md) for the current scope and evidence.
 
-**Map required:** this repository contains source code, not the team's current Studio campus or its stored asset libraries. Obtain the place from the owner, then follow [setup](docs/SETUP.md). A place produced by `rojo build` contains scripts but does **not** contain the campus; it is not a playable replacement for the shared map.
+**Map required:** this repository contains the active five-day survival runtime scripts (`src/`, with legacy A01 missions disabled by default via `GameConfig.enableLegacyA01Missions = false`; see [CR-018](docs/DECISIONS.md)), **not** the team's current Studio campus (`Workspace/FNABK_Campus_PixelBuildings_PhaseC_v6`) or its stored asset libraries. Obtain the owner's `Final_Version_HCMUT_MAP.rbxl` privately, then follow [setup](docs/SETUP.md). A place produced by `rojo build` contains scripts only and does **not** contain the campus; it is not a playable replacement for the shared map.
 
 ## Read first
 
@@ -32,7 +32,7 @@ rojo serve default.project.json
 
 Install [Git](https://git-scm.com/install/), [Rokit](https://github.com/rojo-rbx/rokit), and [Roblox Studio](https://create.roblox.com/docs/studio/setup) first. Open a **local copy** of the team's map, connect the Rojo Studio plugin to `localhost:34872`, review the proposed changes, and press Play. Follow [setup](docs/SETUP.md) for the exact safe sync workflow and optional Studio MCP connection. Do not run Rojo against the shared place without coordinating with the team.
 
-Studio is not available in GitHub Actions. The current CI checks repository structure and GDD traceability; an actual Studio playtest is required for gameplay verification.
+Studio is not available in GitHub Actions. Local pure-logic suites can be run headlessly via `lune run tools/run_pure_tests.luau` and linted via `selene src/` (all pinned in `rokit.toml`); an actual Roblox Studio playtest is still required for gameplay verification under `SURV-01..SURV-13`.
 
 ## Team
 
