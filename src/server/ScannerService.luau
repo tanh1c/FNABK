@@ -46,13 +46,63 @@ local function makeRemote(folder: Folder, name: string): RemoteEvent
 	return remote
 end
 
+local function makeScannerPart(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material
+): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = size
+	part.CFrame = cf
+	part.Color = color
+	part.Material = material
+	part.Anchored = false
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.Massless = true
+	part.CastShadow = false
+	part.Parent = parent
+	return part
+end
+
 local function createScanner(): Tool
 	local tool = Instance.new("Tool")
 	tool.Name = SCANNER_NAME
-	tool.RequiresHandle = false
+	tool.RequiresHandle = true
 	tool.CanBeDropped = false
+	tool.Grip = CFrame.new(0, -0.1, 0.05)
 	tool.ToolTip = "Scanner | Q to scan a nearby NPC"
 	tool:SetAttribute(SCANNER_ATTRIBUTE, true)
+
+	local bodyDark = Color3.fromRGB(28, 32, 38)
+	local bezelMetal = Color3.fromRGB(54, 62, 72)
+	local holoCyan = Color3.fromRGB(70, 210, 235)
+
+	local handle = makeScannerPart(tool, "Handle", Vector3.new(0.28, 0.44, 0.28), CFrame.identity, bodyDark, Enum.Material.SmoothPlastic)
+	makeScannerPart(tool, "ScannerChassis", Vector3.new(0.56, 0.22, 0.72), CFrame.new(0, 0.24, -0.25), bezelMetal, Enum.Material.Metal)
+	makeScannerPart(tool, "HoloScreen", Vector3.new(0.46, 0.06, 0.42), CFrame.new(0, 0.36, -0.18) * CFrame.Angles(math.rad(-14), 0, 0), holoCyan, Enum.Material.Neon)
+	makeScannerPart(tool, "SensorDish", Vector3.new(0.36, 0.14, 0.14), CFrame.new(0, 0.24, -0.66), holoCyan, Enum.Material.Neon)
+	makeScannerPart(tool, "AntennaTip", Vector3.new(0.06, 0.28, 0.06), CFrame.new(0.22, 0.4, -0.52), bezelMetal, Enum.Material.Metal)
+
+	for _, part in ipairs(tool:GetChildren()) do
+		if part:IsA("BasePart") and part ~= handle then
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = handle
+			weld.Part1 = part
+			weld.Parent = handle
+		end
+	end
+
+	local muzzleAtt = Instance.new("Attachment")
+	muzzleAtt.Name = "MuzzleAttachment"
+	muzzleAtt.Position = Vector3.new(0, 0.24, -0.74)
+	muzzleAtt.Parent = handle
+
 	return tool
 end
 

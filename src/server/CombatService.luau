@@ -66,6 +66,81 @@ local function makeRemote(folder: Folder, name: string): RemoteEvent
 	return remote
 end
 
+local function makeBatonPart(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material
+): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = size
+	part.CFrame = cf
+	part.Color = color
+	part.Material = material
+	part.Anchored = false
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.Massless = true
+	part.CastShadow = false
+	part.Parent = parent
+	return part
+end
+
+local function computeBatonShaftBasis(parts: { BasePart }): (CFrame, number, number)
+	local minV = Vector3.new(math.huge, math.huge, math.huge)
+	local maxV = Vector3.new(-math.huge, -math.huge, -math.huge)
+	for _, part in ipairs(parts) do
+		local half = part.Size * 0.5
+		for sx = -1, 1, 2 do
+			for sy = -1, 1, 2 do
+				for sz = -1, 1, 2 do
+					local corner = part.CFrame:PointToWorldSpace(Vector3.new(half.X * sx, half.Y * sy, half.Z * sz))
+					minV = Vector3.new(math.min(minV.X, corner.X), math.min(minV.Y, corner.Y), math.min(minV.Z, corner.Z))
+					maxV = Vector3.new(math.max(maxV.X, corner.X), math.max(maxV.Y, corner.Y), math.max(maxV.Z, corner.Z))
+				end
+			end
+		end
+	end
+	if minV.X == math.huge then
+		return CFrame.identity, 1.5, 1.5
+	end
+
+	local span = maxV - minV
+	local center = (minV + maxV) * 0.5
+	local basis = CFrame.new(center.X, 0, center.Z)
+	local tipDist = maxV.Y
+	local baseDist = -minV.Y
+
+	if span.X >= span.Y and span.X >= span.Z then
+		if math.abs(maxV.X) >= math.abs(minV.X) then
+			basis = CFrame.new(0, center.Y, center.Z) * CFrame.Angles(0, 0, math.rad(-90))
+			tipDist, baseDist = maxV.X, -minV.X
+		else
+			basis = CFrame.new(0, center.Y, center.Z) * CFrame.Angles(0, 0, math.rad(90))
+			tipDist, baseDist = -minV.X, maxV.X
+		end
+	elseif span.Z >= span.Y and span.Z >= span.X then
+		if math.abs(maxV.Z) >= math.abs(minV.Z) then
+			basis = CFrame.new(center.X, center.Y, 0) * CFrame.Angles(math.rad(90), 0, 0)
+			tipDist, baseDist = maxV.Z, -minV.Z
+		else
+			basis = CFrame.new(center.X, center.Y, 0) * CFrame.Angles(math.rad(-90), 0, 0)
+			tipDist, baseDist = -minV.Z, maxV.Z
+		end
+	else
+		if math.abs(minV.Y) > math.abs(maxV.Y) then
+			basis = CFrame.new(center.X, 0, center.Z) * CFrame.Angles(math.pi, 0, 0)
+			tipDist, baseDist = -minV.Y, maxV.Y
+		end
+	end
+
+	return basis, tipDist, tipDist + baseDist
+end
+
 local function createBaton(): Tool
 	local tool = Instance.new("Tool")
 	tool.Name = BATON_NAME
@@ -77,8 +152,10 @@ local function createBaton(): Tool
 	local library = ServerStorage:FindFirstChild("FNABK_UserStarterTools_20261104")
 	local original = library and library:FindFirstChild("StunStick")
 	local sourceHandle = original and original:FindFirstChild("Handle")
+	local handle: BasePart? = nil
+	local baseParts: { BasePart } = {}
+
 	if original and original:IsA("Tool") and sourceHandle and sourceHandle:IsA("BasePart") then
-		local handle: BasePart? = nil
 		for _, part in ipairs(original:GetChildren()) do
 			if not part:IsA("BasePart") or part.Name == "ShockPart" then continue end
 			local copy = part:Clone()
@@ -88,29 +165,106 @@ local function createBaton(): Tool
 			copy.Anchored, copy.CanCollide, copy.CanTouch, copy.CanQuery, copy.Massless = false, false, false, false, true
 			copy.CFrame = sourceHandle.CFrame:ToObjectSpace(part.CFrame)
 			copy.Parent = tool
+			table.insert(baseParts, copy)
 			if part == sourceHandle then handle = copy end
 		end
-		assert(handle, "Baton handle missing")
-		for _, part in ipairs(tool:GetChildren()) do
-			if part:IsA("BasePart") and part ~= handle then
-				local weld = Instance.new("WeldConstraint")
-				weld.Part0, weld.Part1, weld.Parent = handle, part, handle
-			end
+		if handle then
+			tool.Grip = original.Grip
 		end
-		tool.Grip = original.Grip
-		return tool
 	end
 
-	local handle = Instance.new("Part")
-	handle.Name = "Handle"
-	handle.Size = Vector3.new(0.25, 3, 0.25)
-	handle.Color = Color3.fromRGB(47, 55, 66)
-	handle.Material = Enum.Material.Metal
-	handle.CanCollide = false
-	handle.CanTouch = false
-	handle.CanQuery = false
-	handle.Massless = true
-	handle.Parent = tool
+	if not handle then
+		for _, p in ipairs(baseParts) do
+			p:Destroy()
+		end
+		table.clear(baseParts)
+		local gunmetal = Color3.fromRGB(42, 48, 56)
+		local gripDark = Color3.fromRGB(24, 27, 32)
+		local grip = makeBatonPart(tool, "Handle", Vector3.new(0.24, 0.95, 0.24), CFrame.identity, gripDark, Enum.Material.SmoothPlastic)
+		local guard = makeBatonPart(tool, "Handguard", Vector3.new(0.42, 0.12, 0.34), CFrame.new(0, 0.5, 0), gunmetal, Enum.Material.Metal)
+		local shaft = makeBatonPart(tool, "UpperShaft", Vector3.new(0.22, 1.85, 0.22), CFrame.new(0, 1.48, 0), gunmetal, Enum.Material.Metal)
+		local emitter = makeBatonPart(tool, "EmitterHead", Vector3.new(0.3, 0.28, 0.3), CFrame.new(0, 2.45, 0), Color3.fromRGB(58, 66, 76), Enum.Material.Metal)
+		handle = grip
+		baseParts = { grip, guard, shaft, emitter }
+		tool.Grip = CFrame.new(0, -0.35, 0)
+	end
+
+	local finalHandle = handle :: BasePart
+	local basis, tipDist, totalSpan = computeBatonShaftBasis(baseParts)
+	local cyanNeon = Color3.fromRGB(56, 212, 255)
+	local prongMetal = Color3.fromRGB(52, 60, 70)
+
+	local coreLen = math.max(0.6, totalSpan * 0.44)
+	makeBatonPart(
+		tool,
+		"ElectroCore",
+		Vector3.new(0.08, coreLen, 0.28),
+		basis * CFrame.new(0, tipDist - coreLen * 0.5 - 0.12, 0),
+		cyanNeon,
+		Enum.Material.Neon
+	)
+	makeBatonPart(
+		tool,
+		"ChargeCollar",
+		Vector3.new(0.32, 0.1, 0.32),
+		basis * CFrame.new(0, tipDist - totalSpan * 0.2, 0),
+		cyanNeon,
+		Enum.Material.Neon
+	)
+	makeBatonPart(
+		tool,
+		"ArcProngL",
+		Vector3.new(0.06, 0.32, 0.08),
+		basis * CFrame.new(-0.16, tipDist - 0.04, 0) * CFrame.Angles(0, 0, math.rad(14)),
+		prongMetal,
+		Enum.Material.Metal
+	)
+	makeBatonPart(
+		tool,
+		"ArcProngR",
+		Vector3.new(0.06, 0.32, 0.08),
+		basis * CFrame.new(0.16, tipDist - 0.04, 0) * CFrame.Angles(0, 0, math.rad(-14)),
+		prongMetal,
+		Enum.Material.Metal
+	)
+	makeBatonPart(
+		tool,
+		"ArcTipL",
+		Vector3.new(0.05, 0.1, 0.06),
+		basis * CFrame.new(-0.2, tipDist + 0.1, 0) * CFrame.Angles(0, 0, math.rad(14)),
+		cyanNeon,
+		Enum.Material.Neon
+	)
+	makeBatonPart(
+		tool,
+		"ArcTipR",
+		Vector3.new(0.05, 0.1, 0.06),
+		basis * CFrame.new(0.2, tipDist + 0.1, 0) * CFrame.Angles(0, 0, math.rad(-14)),
+		cyanNeon,
+		Enum.Material.Neon
+	)
+
+	for _, part in ipairs(tool:GetChildren()) do
+		if part:IsA("BasePart") and part ~= finalHandle then
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0, weld.Part1, weld.Parent = finalHandle, part, finalHandle
+		end
+	end
+
+	local tipAtt = Instance.new("Attachment")
+	tipAtt.Name = "BatonTipAttachment"
+	tipAtt.Position = (basis * CFrame.new(0, tipDist + 0.08, 0)).Position
+	tipAtt.Parent = finalHandle
+
+	local midAtt = Instance.new("Attachment")
+	midAtt.Name = "BatonMidAttachment"
+	midAtt.Position = (basis * CFrame.new(0, tipDist - totalSpan * 0.35, 0)).Position
+	midAtt.Parent = finalHandle
+
+	local baseAtt = Instance.new("Attachment")
+	baseAtt.Name = "BatonBaseAttachment"
+	baseAtt.Position = (basis * CFrame.new(0, tipDist - totalSpan * 0.68, 0)).Position
+	baseAtt.Parent = finalHandle
 
 	return tool
 end

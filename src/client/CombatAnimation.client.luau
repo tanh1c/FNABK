@@ -21,6 +21,7 @@ type PlayerCombatState = {
 	swingElapsed: number,
 	comboStep: number,
 	swingSeq: number,
+	strikeEmitted: boolean,
 	lastSwingAt: number,
 	lastSwingEndAt: number,
 	hitstopUntil: number,
@@ -58,6 +59,7 @@ local function getOrCreateState(targetPlayer: Player): PlayerCombatState
 		swingElapsed = 0,
 		comboStep = 0,
 		swingSeq = 0,
+		strikeEmitted = false,
 		lastSwingAt = -math.huge,
 		lastSwingEndAt = -math.huge,
 		hitstopUntil = 0,
@@ -107,6 +109,7 @@ local function triggerStateSwing(targetPlayer: Player, isLocal: boolean)
 	end
 	state.lastSwingAt = now
 	state.swingSeq += 1
+	state.strikeEmitted = false
 	state.swingActive = true
 	state.swingElapsed = 0
 
@@ -313,6 +316,7 @@ local function setup(character: Model)
 	local localState = getOrCreateState(player)
 	localState.swingActive = false
 	localState.swingElapsed = 0
+	localState.strikeEmitted = false
 	localState.stanceAlpha = 0
 	localState.crossfadeRemaining = 0
 	localState.flinchActive = false
@@ -494,6 +498,12 @@ if not config.enablePrivateCustomAnimations then
 				state.crossfadeRemaining = 0
 			else
 				local progress = state.swingElapsed / SWING_DURATION
+				if not state.strikeEmitted and progress >= 0.18 then
+					state.strikeEmitted = true
+					if ctx.player == player then
+						player:SetAttribute("FNABKSwingStrikeSeq", state.swingSeq)
+					end
+				end
 				local comboPoses = evalComboPose(state.comboStep, progress, isR15)
 
 				if state.crossfadeRemaining > 0 then

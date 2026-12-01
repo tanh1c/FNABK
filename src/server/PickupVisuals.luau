@@ -85,6 +85,150 @@ function PickupVisuals.attachHighlight(target: Instance)
 	highlight.Parent = target
 end
 
+local SKIP_WEAPON_PARTS: { [string]: boolean } = {
+	BoltBack = true,
+	C_HandleBack = true,
+	TriggerBack = true,
+	shell = true,
+	Flash = true,
+	Flare = true,
+	Muzzle = true,
+	ThumbnailCamera = true,
+}
+
+local DEFAULT_WEAPON_ASSETS: { [string]: string } = {
+	Pistol = "Handgun",
+	Rifle = "M16A4",
+	Shotgun = "Shotgun",
+}
+
+local NIGHT_WATCH_GUNMETAL = Color3.fromRGB(36, 40, 46)
+local NIGHT_WATCH_DARK = Color3.fromRGB(24, 27, 32)
+local NIGHT_WATCH_TRITIUM = Color3.fromRGB(56, 212, 255)
+
+local function findWeaponOriginal(kind: string, asset: string?): Instance?
+	local library = ServerStorage:FindFirstChild("FNABK_UserStarterTools_20261104")
+	if not library then
+		return nil
+	end
+	local assetName = asset or DEFAULT_WEAPON_ASSETS[kind] or "Handgun"
+	return library:FindFirstChild(assetName)
+end
+
+local function makeWeaponPart(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	anchored: boolean
+): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = size
+	part.CFrame = cf
+	part.Color = color
+	part.Material = material
+	part.Anchored = anchored
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.Massless = not anchored
+	part.CastShadow = false
+	part.Parent = parent
+	return part
+end
+
+local function computeLocalExtents(parts: { BasePart }, referenceCF: CFrame): (Vector3, Vector3)
+	local minV = Vector3.new(math.huge, math.huge, math.huge)
+	local maxV = Vector3.new(-math.huge, -math.huge, -math.huge)
+	for _, part in ipairs(parts) do
+		local localCF = referenceCF:ToObjectSpace(part.CFrame)
+		local half = part.Size * 0.5
+		for sx = -1, 1, 2 do
+			for sy = -1, 1, 2 do
+				for sz = -1, 1, 2 do
+					local corner = localCF:PointToWorldSpace(Vector3.new(half.X * sx, half.Y * sy, half.Z * sz))
+					minV = Vector3.new(math.min(minV.X, corner.X), math.min(minV.Y, corner.Y), math.min(minV.Z, corner.Z))
+					maxV = Vector3.new(math.max(maxV.X, corner.X), math.max(maxV.Y, corner.Y), math.max(maxV.Z, corner.Z))
+				end
+			end
+		end
+	end
+	if minV.X == math.huge then
+		return Vector3.new(-0.2, -0.2, -0.5), Vector3.new(0.2, 0.2, 0.5)
+	end
+	return minV, maxV
+end
+
+local function buildFallbackWeaponParts(parent: Instance, kind: string, baseCF: CFrame, anchored: boolean): (Part, { BasePart })
+	local parts: { BasePart } = {}
+	local function add(name: string, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material): Part
+		local p = makeWeaponPart(parent, name, size, baseCF * offset, color, material, anchored)
+		table.insert(parts, p)
+		return p
+	end
+
+	local handle = add("Handle", Vector3.new(0.26, 0.72, 0.34), CFrame.identity, NIGHT_WATCH_DARK, Enum.Material.SmoothPlastic)
+	if kind == "Rifle" then
+		add("Receiver", Vector3.new(0.3, 0.38, 1.55), CFrame.new(0, 0.44, -0.28), NIGHT_WATCH_GUNMETAL, Enum.Material.Metal)
+		add("Stock", Vector3.new(0.24, 0.34, 0.92), CFrame.new(0, 0.38, 0.85), NIGHT_WATCH_DARK, Enum.Material.SmoothPlastic)
+		add("Handguard", Vector3.new(0.26, 0.28, 0.98), CFrame.new(0, 0.46, -1.2), NIGHT_WATCH_DARK, Enum.Material.Metal)
+		add("Barrel", Vector3.new(0.14, 0.14, 1.35), CFrame.new(0, 0.48, -1.72), NIGHT_WATCH_GUNMETAL, Enum.Material.Metal)
+		add("Magazine", Vector3.new(0.18, 0.62, 0.3), CFrame.new(0, -0.02, -0.52) * CFrame.Angles(math.rad(-12), 0, 0), NIGHT_WATCH_DARK, Enum.Material.Metal)
+	elseif kind == "Shotgun" then
+		add("Receiver", Vector3.new(0.32, 0.36, 1.42), CFrame.new(0, 0.42, -0.24), NIGHT_WATCH_GUNMETAL, Enum.Material.Metal)
+		add("Stock", Vector3.new(0.26, 0.36, 1.02), CFrame.new(0, 0.34, 0.88), Color3.fromRGB(58, 44, 34), Enum.Material.WoodPlanks)
+		add("Barrel", Vector3.new(0.16, 0.16, 1.58), CFrame.new(0, 0.50, -1.68), NIGHT_WATCH_GUNMETAL, Enum.Material.Metal)
+		add("PumpTube", Vector3.new(0.16, 0.16, 1.28), CFrame.new(0, 0.32, -1.52), NIGHT_WATCH_GUNMETAL, Enum.Material.Metal)
+		add("PumpGrip", Vector3.new(0.28, 0.24, 0.64), CFrame.new(0, 0.32, -1.32), NIGHT_WATCH_DARK, Enum.Material.SmoothPlastic)
+	else
+		add("Slide", Vector3.new(0.28, 0.28, 1.32), CFrame.new(0, 0.42, -0.34), NIGHT_WATCH_GUNMETAL, Enum.Material.Metal)
+		add("Barrel", Vector3.new(0.14, 0.14, 0.42), CFrame.new(0, 0.42, -1.06), NIGHT_WATCH_DARK, Enum.Material.Metal)
+		add("TriggerGuard", Vector3.new(0.16, 0.2, 0.34), CFrame.new(0, 0.12, -0.28), NIGHT_WATCH_DARK, Enum.Material.Metal)
+	end
+	return handle, parts
+end
+
+local function addTacticalEmbellishments(
+	parent: Instance,
+	kind: string,
+	baseCF: CFrame,
+	minV: Vector3,
+	maxV: Vector3,
+	anchored: boolean
+): { BasePart }
+	local added: { BasePart } = {}
+	local size = maxV - minV
+	local center = (minV + maxV) * 0.5
+	local function add(name: string, partSize: Vector3, offset: Vector3, color: Color3, material: Enum.Material)
+		local p = makeWeaponPart(parent, name, partSize, baseCF * CFrame.new(offset), color, material, anchored)
+		table.insert(added, p)
+	end
+
+	if kind == "Pistol" then
+		local underY = center.Y + size.Y * 0.04
+		local frontZ = minV.Z + size.Z * 0.24
+		add("NWLaserHousing", Vector3.new(0.18, 0.14, 0.38), Vector3.new(center.X, underY, frontZ), NIGHT_WATCH_DARK, Enum.Material.Metal)
+		add("NWLaserLens", Vector3.new(0.08, 0.08, 0.06), Vector3.new(center.X, underY, frontZ - 0.2), NIGHT_WATCH_TRITIUM, Enum.Material.Neon)
+		add("NWSightFront", Vector3.new(0.06, 0.06, 0.06), Vector3.new(center.X, maxV.Y + 0.02, minV.Z + 0.08), NIGHT_WATCH_TRITIUM, Enum.Material.Neon)
+		add("NWSightRearL", Vector3.new(0.04, 0.05, 0.05), Vector3.new(center.X - 0.06, maxV.Y + 0.02, maxV.Z - size.Z * 0.22), NIGHT_WATCH_TRITIUM, Enum.Material.Neon)
+		add("NWSightRearR", Vector3.new(0.04, 0.05, 0.05), Vector3.new(center.X + 0.06, maxV.Y + 0.02, maxV.Z - size.Z * 0.22), NIGHT_WATCH_TRITIUM, Enum.Material.Neon)
+	elseif kind == "Rifle" then
+		local opticZ = center.Z + size.Z * 0.04
+		add("NWHoloHood", Vector3.new(0.24, 0.18, 0.34), Vector3.new(center.X, maxV.Y + 0.07, opticZ), NIGHT_WATCH_DARK, Enum.Material.Metal)
+		add("NWHoloReticle", Vector3.new(0.08, 0.08, 0.04), Vector3.new(center.X, maxV.Y + 0.08, opticZ), NIGHT_WATCH_TRITIUM, Enum.Material.Neon)
+		add("NWRailLED", Vector3.new(0.05, 0.06, 0.22), Vector3.new(maxV.X + 0.02, center.Y + size.Y * 0.14, minV.Z + size.Z * 0.35), NIGHT_WATCH_TRITIUM, Enum.Material.Neon)
+	else
+		local ribLen = math.max(0.5, size.Z * 0.42)
+		add("NWBarrelRib", Vector3.new(0.12, 0.06, ribLen), Vector3.new(center.X, maxV.Y + 0.02, minV.Z + ribLen * 0.55), NIGHT_WATCH_DARK, Enum.Material.Metal)
+		add("NWTritiumBead", Vector3.new(0.07, 0.07, 0.07), Vector3.new(center.X, maxV.Y + 0.05, minV.Z + 0.1), NIGHT_WATCH_TRITIUM, Enum.Material.Neon)
+	end
+
+	return added
+end
+
 function PickupVisuals.cloneWeaponHandle(asset: string?): BasePart
 	local library = ServerStorage:FindFirstChild("FNABK_UserStarterTools_20261104")
 	local original = if asset and library then library:FindFirstChild(asset) else nil
@@ -100,27 +244,136 @@ function PickupVisuals.cloneWeaponHandle(asset: string?): BasePart
 	return handle
 end
 
-function PickupVisuals.attachWeaponDisplay(pickup: BasePart, kind: string, asset: string?)
-	local visualAsset = asset or (if kind == "Pistol" then "Handgun" elseif kind == "Rifle" then "M16A4" else "Shotgun")
-	local library = ServerStorage:FindFirstChild("FNABK_UserStarterTools_20261104")
-	local original = library and library:FindFirstChild(visualAsset)
-	local source = original and original:FindFirstChild("Handle")
-	if source and source:IsA("BasePart") then
-		local display = source:Clone()
-		PickupVisuals.sanitize(display)
-		display.Name = "WeaponVisual"
-		display.Anchored = true
-		display.CanCollide = false
-		display.CanTouch = false
-		display.CanQuery = false
-		display.CastShadow = false
-		display.CFrame = pickup.CFrame * CFrame.Angles(0, math.rad(35), math.rad(15))
-		display.Parent = pickup
-		pickup.Transparency = 1
-		PickupVisuals.attachHighlight(display)
-	else
-		PickupVisuals.attachHighlight(pickup)
+function PickupVisuals.buildWeaponTool(tool: Tool, kind: string, asset: string?)
+	tool.RequiresHandle = true
+	local original = findWeaponOriginal(kind, asset)
+	local sourceHandle = original and original:FindFirstChild("Handle")
+	local handle: BasePart? = nil
+	local baseParts: { BasePart } = {}
+
+	if original and original:IsA("Tool") and sourceHandle and sourceHandle:IsA("BasePart") then
+		for _, desc in ipairs(original:GetDescendants()) do
+			if desc:IsA("BasePart") and not SKIP_WEAPON_PARTS[desc.Name] then
+				local copy = desc:Clone()
+				PickupVisuals.sanitize(copy)
+				copy.Anchored = false
+				copy.CanCollide = false
+				copy.CanTouch = false
+				copy.CanQuery = false
+				copy.Massless = true
+				copy.CastShadow = false
+				copy.CFrame = sourceHandle.CFrame:ToObjectSpace(desc.CFrame)
+				copy.Parent = tool
+				table.insert(baseParts, copy)
+				if desc == sourceHandle then
+					copy.Name = "Handle"
+					handle = copy
+				end
+			end
+		end
+		if handle then
+			tool.Grip = original.Grip
+		end
 	end
+
+	if not handle then
+		for _, p in ipairs(baseParts) do
+			p:Destroy()
+		end
+		table.clear(baseParts)
+		local fallbackHandle, fallbackParts = buildFallbackWeaponParts(tool, kind, CFrame.identity, false)
+		handle = fallbackHandle
+		baseParts = fallbackParts
+		tool.Grip = CFrame.new(0, -0.18, 0.06)
+	end
+
+	local finalHandle = handle :: BasePart
+	local minV, maxV = computeLocalExtents(baseParts, CFrame.identity)
+	local size = maxV - minV
+	local center = (minV + maxV) * 0.5
+
+	addTacticalEmbellishments(tool, kind, CFrame.identity, minV, maxV, false)
+
+	for _, part in ipairs(tool:GetChildren()) do
+		if part:IsA("BasePart") and part ~= finalHandle then
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = finalHandle
+			weld.Part1 = part
+			weld.Parent = finalHandle
+		end
+	end
+
+	local muzzlePos = Vector3.new(center.X, maxV.Y - size.Y * 0.22, minV.Z)
+	if original and sourceHandle and sourceHandle:IsA("BasePart") then
+		local muzzleNode = original:FindFirstChild("Muzzle", true)
+			or original:FindFirstChild("Flare", true)
+			or original:FindFirstChild("Flash", true)
+		if muzzleNode then
+			if muzzleNode:IsA("BasePart") then
+				muzzlePos = sourceHandle.CFrame:ToObjectSpace(muzzleNode.CFrame).Position
+			elseif muzzleNode:IsA("Attachment") then
+				muzzlePos = sourceHandle.CFrame:ToObjectSpace(muzzleNode.WorldCFrame).Position
+			end
+		end
+	end
+	local muzzleAtt = Instance.new("Attachment")
+	muzzleAtt.Name = "MuzzleAttachment"
+	muzzleAtt.Position = muzzlePos
+	muzzleAtt.Parent = finalHandle
+
+	local ejectPos = Vector3.new(maxV.X + 0.04, center.Y + size.Y * 0.2, center.Z)
+	if original and sourceHandle and sourceHandle:IsA("BasePart") then
+		local boltNode = original:FindFirstChild("Bolt", true)
+		if boltNode then
+			if boltNode:IsA("BasePart") then
+				ejectPos = sourceHandle.CFrame:ToObjectSpace(boltNode.CFrame).Position
+			elseif boltNode:IsA("Attachment") then
+				ejectPos = sourceHandle.CFrame:ToObjectSpace(boltNode.WorldCFrame).Position
+			end
+		end
+	end
+	local ejectAtt = Instance.new("Attachment")
+	ejectAtt.Name = "EjectAttachment"
+	ejectAtt.Position = ejectPos
+	ejectAtt.Parent = finalHandle
+end
+
+function PickupVisuals.attachWeaponDisplay(pickup: BasePart, kind: string, asset: string?)
+	local original = findWeaponOriginal(kind, asset)
+	local sourceHandle = original and original:FindFirstChild("Handle")
+	local displayCF = pickup.CFrame * CFrame.Angles(0, math.rad(35), math.rad(15))
+	local model = Instance.new("Model")
+	model.Name = "WeaponVisual"
+
+	local baseParts: { BasePart } = {}
+	if original and sourceHandle and sourceHandle:IsA("BasePart") then
+		for _, desc in ipairs(original:GetDescendants()) do
+			if desc:IsA("BasePart") and not SKIP_WEAPON_PARTS[desc.Name] then
+				local copy = desc:Clone()
+				PickupVisuals.sanitize(copy)
+				copy.Anchored = true
+				copy.CanCollide = false
+				copy.CanTouch = false
+				copy.CanQuery = false
+				copy.CastShadow = false
+				copy.CFrame = displayCF * sourceHandle.CFrame:ToObjectSpace(desc.CFrame)
+				copy.Parent = model
+				table.insert(baseParts, copy)
+			end
+		end
+	end
+
+	if #baseParts == 0 then
+		local _, fallbackParts = buildFallbackWeaponParts(model, kind, displayCF, true)
+		baseParts = fallbackParts
+	end
+
+	local minV, maxV = computeLocalExtents(baseParts, displayCF)
+	addTacticalEmbellishments(model, kind, displayCF, minV, maxV, true)
+
+	model.Parent = pickup
+	pickup.Transparency = 1
+	PickupVisuals.attachHighlight(model)
 end
 
 function PickupVisuals.attachAmmoVisual(box: BasePart, kind: string)

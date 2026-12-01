@@ -149,8 +149,7 @@ function FirearmService.Start(ctx: Context)
 				local tool = Instance.new("Tool")
 				tool.Name = kind
 				tool.CanBeDropped = false
-				local handle = PickupVisuals.cloneWeaponHandle(asset)
-				handle.Parent = tool
+				PickupVisuals.buildWeaponTool(tool, kind, asset)
 				local state = Firearm.new(kind)
 				local entry: FirearmEntry = { id = weaponId, tool = tool, state = state, reloadVersion = 0 }
 				owned[kind] = entry

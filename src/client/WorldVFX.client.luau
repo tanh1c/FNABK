@@ -1,6 +1,6 @@
 --!strict
 -- Client-side world VFX: helicopter rotor spin & beacons, firearm tracers/flashes,
--- baton swing trail/bursts, UV/Scanner pulses, healing motes, ambient motes, and chase threat rim.
+-- baton swing trail/bursts, UV/Scanner pulses, healing motes, and ambient motes.
 local Debris = game:GetService("Debris")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
@@ -16,7 +16,6 @@ local uvFeedback = remotes:WaitForChild("UVFeedback") :: RemoteEvent
 local scannerFeedback = remotes:WaitForChild("ScannerFeedback") :: RemoteEvent
 
 local VFX_LIFETIME = 0.35
-local CHASE_RIM_NAME = "FNABKChaseRim"
 local rng = Random.new()
 
 local function isReducedFlash(): boolean
@@ -129,19 +128,40 @@ local function createVfxPart(name: string, color: Color3, transparency: number):
 	return part
 end
 
+local function resolveEquippedToolMuzzle(toolName: string): CFrame?
+	local character = localPlayer.Character
+	if not character then
+		return nil
+	end
+	local tool = character:FindFirstChild(toolName)
+	if not tool or not tool:IsA("Tool") then
+		return nil
+	end
+	local att = tool:FindFirstChild("MuzzleAttachment", true)
+	if att and att:IsA("Attachment") then
+		return att.WorldCFrame
+	end
+	local handle = tool:FindFirstChild("Handle")
+	if handle and handle:IsA("BasePart") then
+		return handle.CFrame
+	end
+	return nil
+end
+
 local function spawnUVCone()
 	if isReducedFlash() then
 		return
 	end
 	local root = getLocalRoot()
-	if not root then
+	local originCF = resolveEquippedToolMuzzle("UV Device") or (if root then root.CFrame else nil)
+	if not originCF then
 		return
 	end
 
 	local beam = createVfxPart("FNABKUVConeVFX", Color3.fromRGB(165, 95, 255), 0.52)
 	beam.Shape = Enum.PartType.Cylinder
 	beam.Size = Vector3.new(10, 2.2, 2.2)
-	beam.CFrame = root.CFrame * CFrame.new(0, 0, -6) * CFrame.Angles(0, math.rad(90), 0)
+	beam.CFrame = originCF * CFrame.new(0, 0, -5) * CFrame.Angles(0, math.rad(90), 0)
 
 	local tween = TweenService:Create(
 		beam,
@@ -160,8 +180,8 @@ local function spawnUVCone()
 		spark.Size = Vector3.new(0.08, 0.08, 0.95)
 		local spreadX = rng:NextNumber(-1.1, 1.1)
 		local spreadY = rng:NextNumber(-0.7, 0.8)
-		local startCf = root.CFrame * CFrame.new(spreadX * 0.4, spreadY * 0.4, -1.5)
-		local endCf = root.CFrame * CFrame.new(spreadX * 2.2, spreadY * 1.8, -7.5 - i * 0.4)
+		local startCf = originCF * CFrame.new(spreadX * 0.4, spreadY * 0.4, -0.5)
+		local endCf = originCF * CFrame.new(spreadX * 2.2, spreadY * 1.8, -6.5 - i * 0.4)
 		spark.CFrame = CFrame.lookAt(startCf.Position, endCf.Position)
 
 		local sparkTween = TweenService:Create(
@@ -177,11 +197,12 @@ local function spawnUVCone()
 	end
 end
 
-local function spawnSingleScannerRing(root: BasePart, color: Color3)
+local function spawnSingleScannerRing(originCF: CFrame, color: Color3, isMuzzle: boolean)
 	local ring = createVfxPart("FNABKScannerRingVFX", color, 0.45)
 	ring.Shape = Enum.PartType.Cylinder
 	ring.Size = Vector3.new(0.16, 2, 2)
-	ring.CFrame = root.CFrame * CFrame.new(0, -2.5, 0) * CFrame.Angles(0, 0, math.rad(90))
+	local yOffset = if isMuzzle then 0 else -2.5
+	ring.CFrame = originCF * CFrame.new(0, yOffset, 0) * CFrame.Angles(0, 0, math.rad(90))
 
 	local tween = TweenService:Create(
 		ring,
@@ -199,20 +220,27 @@ local function spawnScannerRing(color: Color3)
 	if isReducedFlash() then
 		return
 	end
+	local muzzleCF = resolveEquippedToolMuzzle("Scanner")
 	local root = getLocalRoot()
-	if not root then
+	local originCF = muzzleCF or (if root then root.CFrame else nil)
+	if not originCF then
 		return
 	end
 
 	for i = 0, 2 do
 		local delaySec = i * 0.10
 		if delaySec == 0 then
-			spawnSingleScannerRing(root, color)
+			spawnSingleScannerRing(originCF, color, muzzleCF ~= nil)
 		else
 			task.delay(delaySec, function()
+				if isReducedFlash() then
+					return
+				end
+				local currentMuzzle = resolveEquippedToolMuzzle("Scanner")
 				local currentRoot = getLocalRoot()
-				if currentRoot and not isReducedFlash() then
-					spawnSingleScannerRing(currentRoot, color)
+				local currentCF = currentMuzzle or (if currentRoot then currentRoot.CFrame else nil)
+				if currentCF then
+					spawnSingleScannerRing(currentCF, color, currentMuzzle ~= nil)
 				end
 			end)
 		end
@@ -346,10 +374,11 @@ uvFeedback.OnClientEvent:Connect(function(code: unknown)
 	if code == "UVStunned" then
 		spawnUVCone()
 		local root = getLocalRoot()
-		if root then
+		local originCF = resolveEquippedToolMuzzle("UV Device") or (if root then root.CFrame else nil)
+		if originCF then
 			for i = 1, 3 do
-				local endPos = (root.CFrame * CFrame.new((i - 2) * 2.2, rng:NextNumber(-0.5, 1.0), -10)).Position
-				spawnLightningBolt(root.Position + Vector3.new(0, 0.5, 0), endPos, Color3.fromRGB(180, 115, 255), 5, 0.16)
+				local endPos = (originCF * CFrame.new((i - 2) * 2.2, rng:NextNumber(-0.5, 1.0), -9.5)).Position
+				spawnLightningBolt(originCF.Position, endPos, Color3.fromRGB(180, 115, 255), 5, 0.16)
 			end
 		end
 	end
@@ -363,112 +392,14 @@ scannerFeedback.OnClientEvent:Connect(function(code: unknown)
 	end
 end)
 
--- 3. Night chase threat rim
-local watchedEnemies: { [Model]: { RBXScriptConnection } } = {}
-
-local function syncChaseRim(enemy: Model)
-	local isChasing = enemy:GetAttribute("EnemyState") == "Chase" or enemy:GetAttribute("MimicState") == "Chase"
-	local existing = enemy:FindFirstChild(CHASE_RIM_NAME)
-	if isChasing then
-		if not existing then
-			local highlight = Instance.new("Highlight")
-			highlight.Name = CHASE_RIM_NAME
-			highlight.FillColor = Color3.fromRGB(210, 70, 65)
-			highlight.FillTransparency = 0.9
-			highlight.OutlineColor = Color3.fromRGB(210, 70, 65)
-			highlight.OutlineTransparency = 0.35
-			highlight.DepthMode = Enum.HighlightDepthMode.Occluded
-			highlight.Adornee = enemy
-			highlight.Parent = enemy
-		end
-	elseif existing then
-		existing:Destroy()
-	end
-end
-
-local function unwatchEnemy(enemy: Model)
-	local conns = watchedEnemies[enemy]
-	if conns then
-		for _, conn in ipairs(conns) do
-			conn:Disconnect()
-		end
-		watchedEnemies[enemy] = nil
-	end
-end
-
-local function watchEnemy(enemy: Instance)
-	if not enemy:IsA("Model") or watchedEnemies[enemy] then
-		return
-	end
-	local conns: { RBXScriptConnection } = {}
-	table.insert(conns, enemy:GetAttributeChangedSignal("EnemyState"):Connect(function()
-		syncChaseRim(enemy)
-	end))
-	table.insert(conns, enemy:GetAttributeChangedSignal("MimicState"):Connect(function()
-		syncChaseRim(enemy)
-	end))
-	table.insert(conns, enemy.AncestryChanged:Connect(function(_, parent)
-		if not parent then
-			unwatchEnemy(enemy)
-		end
-	end))
-	watchedEnemies[enemy] = conns
-	syncChaseRim(enemy)
-end
-
-local function watchContainer(container: Instance)
-	for _, child in ipairs(container:GetChildren()) do
-		watchEnemy(child)
-	end
-	container.ChildAdded:Connect(watchEnemy)
-end
-
-local function bindGraybox(graybox: Instance)
-	local waveAttackers = graybox:FindFirstChild("WaveAttackers")
-	if waveAttackers then
-		watchContainer(waveAttackers)
-	end
-	local listeningCreature = graybox:FindFirstChild("ListeningCreature")
-	if listeningCreature then
-		watchEnemy(listeningCreature)
-	end
-	graybox.ChildAdded:Connect(function(child: Instance)
-		if child.Name == "WaveAttackers" then
-			watchContainer(child)
-		elseif child.Name == "ListeningCreature" then
-			watchEnemy(child)
-		end
-	end)
-end
-
-local existingGraybox = Workspace:FindFirstChild("FNABKGraybox")
-if existingGraybox then
-	bindGraybox(existingGraybox)
-end
-Workspace.ChildAdded:Connect(function(child: Instance)
-	if child.Name == "FNABKGraybox" then
-		bindGraybox(child)
-	end
-end)
-
-local worldCreature = Workspace:FindFirstChild("ListeningCreature")
-if worldCreature then
-	watchEnemy(worldCreature)
-end
-Workspace.ChildAdded:Connect(function(child: Instance)
-	if child.Name == "ListeningCreature" then
-		watchEnemy(child)
-	end
-end)
-
--- 4. Firearm muzzle flash, bullet tracer Beam & impact sparks
+-- 3. Firearm muzzle flash, barrel smoke, shell ejection, bullet tracer Beam & impact sparks
 local TRACER_COLOR = ColorSequence.new(Color3.fromRGB(255, 245, 200), Color3.fromRGB(255, 175, 55))
 local TRACER_TRANSPARENCY = NumberSequence.new({
 	NumberSequenceKeypoint.new(0, 0.1),
 	NumberSequenceKeypoint.new(1, 0.35),
 })
 
-local function resolveMuzzlePosition(shooter: unknown, weaponKind: unknown, fallbackOrigin: Vector3): Vector3
+local function resolveMuzzleFrame(shooter: unknown, weaponKind: unknown, fallbackOrigin: Vector3): (CFrame, CFrame?)
 	if typeof(shooter) == "Instance" and shooter:IsA("Player") then
 		local character = shooter.Character
 		if character then
@@ -479,14 +410,86 @@ local function resolveMuzzlePosition(shooter: unknown, weaponKind: unknown, fall
 				tool = character:FindFirstChildOfClass("Tool")
 			end
 			if tool and tool:IsA("Tool") then
+				local muzzleAtt = tool:FindFirstChild("MuzzleAttachment", true)
+				local ejectAtt = tool:FindFirstChild("EjectAttachment", true)
+				local ejectCF = if ejectAtt and ejectAtt:IsA("Attachment") then ejectAtt.WorldCFrame else nil
+				if muzzleAtt and muzzleAtt:IsA("Attachment") then
+					return muzzleAtt.WorldCFrame, ejectCF
+				end
 				local handle = tool:FindFirstChild("Handle")
 				if handle and handle:IsA("BasePart") then
-					return handle.Position
+					return handle.CFrame, ejectCF
 				end
 			end
 		end
 	end
-	return fallbackOrigin
+	return CFrame.new(fallbackOrigin), nil
+end
+
+local function spawnMuzzleStarAndSmoke(muzzleCF: CFrame, aimDir: Vector3)
+	local orientedCF = if aimDir.Magnitude > 0.05
+		then CFrame.lookAt(muzzleCF.Position, muzzleCF.Position + aimDir.Unit)
+		else muzzleCF
+
+	if not isReducedFlash() then
+		local flashCore = createVfxPart("FNABKMuzzleFlashVFX", Color3.fromRGB(255, 220, 130), 0.1)
+		flashCore.Shape = Enum.PartType.Ball
+		flashCore.Size = Vector3.new(0.45, 0.45, 0.45)
+		flashCore.CFrame = orientedCF
+
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 190, 90)
+		light.Brightness = 2.6
+		light.Range = 14
+		light.Shadows = false
+		light.Parent = flashCore
+		Debris:AddItem(flashCore, 0.06)
+
+		-- Directional 3-fin star muzzle flash
+		for i = 0, 2 do
+			local fin = createVfxPart("FNABKMuzzleFinVFX", Color3.fromRGB(255, 195, 85), 0.12)
+			fin.Size = Vector3.new(0.9, 0.12, 0.42)
+			fin.CFrame = orientedCF * CFrame.Angles(0, 0, math.rad(i * 60)) * CFrame.new(0, 0, -0.22)
+			TweenService:Create(fin, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Size = Vector3.new(1.25, 0.04, 0.65),
+				Transparency = 1,
+			}):Play()
+			Debris:AddItem(fin, 0.065)
+		end
+	end
+
+	-- Light barrel smoke puff
+	local smoke = createVfxPart("FNABKBarrelSmokeVFX", Color3.fromRGB(165, 172, 180), 0.65)
+	smoke.Material = Enum.Material.SmoothPlastic
+	smoke.Shape = Enum.PartType.Ball
+	smoke.Size = Vector3.new(0.26, 0.26, 0.26)
+	smoke.CFrame = orientedCF * CFrame.new(0, 0, -0.25)
+	TweenService:Create(smoke, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		CFrame = orientedCF * CFrame.new(rng:NextNumber(-0.15, 0.15), 0.55, -0.7),
+		Size = Vector3.new(0.75, 0.75, 0.75),
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(smoke, 0.3)
+end
+
+local function spawnBrassShellCasing(ejectCF: CFrame)
+	local shell = createVfxPart("FNABKShellCasingVFX", Color3.fromRGB(218, 178, 72), 0)
+	shell.Material = Enum.Material.Metal
+	shell.Size = Vector3.new(0.08, 0.08, 0.22)
+	shell.CFrame = ejectCF
+	local ejectVel = ejectCF.RightVector * rng:NextNumber(5.5, 8.5)
+		+ Vector3.yAxis * rng:NextNumber(4.5, 7.0)
+		+ ejectCF.LookVector * rng:NextNumber(-1.5, 1.5)
+	table.insert(activeBallistics, {
+		part = shell,
+		pos = ejectCF.Position,
+		vel = ejectVel,
+		gravity = 36,
+		age = 0,
+		lifetime = 0.45,
+		spin = Vector3.new(rng:NextNumber(-18, 18), rng:NextNumber(-18, 18), rng:NextNumber(-18, 18)),
+		angles = Vector3.zero,
+	})
 end
 
 local function spawnImpactSparks(endPos: Vector3, hitEnemy: boolean)
@@ -525,21 +528,13 @@ bindRemote("FirearmVFX", function(shooter: unknown, origin: unknown, endPosition
 		return
 	end
 
-	local muzzlePos = resolveMuzzlePosition(shooter, weaponKind, origin)
-	if not isReducedFlash() then
-		local flash = createVfxPart("FNABKMuzzleFlashVFX", Color3.fromRGB(255, 200, 95), 0.15)
-		flash.Shape = Enum.PartType.Ball
-		flash.Size = Vector3.new(0.55, 0.55, 0.55)
-		flash.CFrame = CFrame.new(muzzlePos)
-
-		local light = Instance.new("PointLight")
-		light.Color = Color3.fromRGB(255, 190, 90)
-		light.Brightness = 2.5
-		light.Range = 14
-		light.Shadows = false
-		light.Parent = flash
-
-		Debris:AddItem(flash, 0.06)
+	local muzzleCF, ejectCF = resolveMuzzleFrame(shooter, weaponKind, origin)
+	local muzzlePos = muzzleCF.Position
+	local firstTarget = (endPositions :: { unknown })[1]
+	local aimDir = if typeof(firstTarget) == "Vector3" then (firstTarget - muzzlePos) else muzzleCF.LookVector
+	spawnMuzzleStarAndSmoke(muzzleCF, aimDir)
+	if ejectCF then
+		spawnBrassShellCasing(ejectCF)
 	end
 
 	local enemyHit = hitEnemy == true
@@ -557,8 +552,8 @@ bindRemote("FirearmVFX", function(shooter: unknown, origin: unknown, endPosition
 			beam.Name = "FNABKTracerBeam"
 			beam.Attachment0 = att0
 			beam.Attachment1 = att1
-			beam.Width0 = 0.09
-			beam.Width1 = 0.03
+			beam.Width0 = 0.1
+			beam.Width1 = 0.025
 			beam.LightEmission = 1
 			beam.FaceCamera = true
 			beam.Segments = 1
@@ -573,61 +568,78 @@ bindRemote("FirearmVFX", function(shooter: unknown, origin: unknown, endPosition
 	end
 end)
 
--- 5. Electro-Baton dual layered Trail + energy glow + melee clash VFX
+-- 4. Electro-Baton dual layered Trail + energy glow + melee clash VFX
 local BATON_CORE_TRAIL = "FNABKBatonCoreTrail"
 local BATON_RIBBON_TRAIL = "FNABKBatonRibbonTrail"
+local BATON_CRACKLE_NAME = "FNABKBatonCrackle"
+local ICE_CYAN = Color3.fromRGB(56, 212, 255)
+local SOLAR_GOLD = Color3.fromRGB(255, 202, 85)
 local batonCoreTrail: Trail? = nil
 local batonRibbonTrail: Trail? = nil
 local batonGlowLight: PointLight? = nil
+local batonCrackleEmitter: ParticleEmitter? = nil
 local batonTrailVersion = 0
+
+local function applyBatonComboColor(combo: number)
+	local accent = if combo == 3 then SOLAR_GOLD else ICE_CYAN
+	local ribbonEnd = if combo == 3 then Color3.fromRGB(255, 145, 45) else Color3.fromRGB(20, 120, 255)
+	if batonCoreTrail and batonCoreTrail.Parent then
+		batonCoreTrail.Color = ColorSequence.new(Color3.new(1, 1, 1), accent)
+	end
+	if batonRibbonTrail and batonRibbonTrail.Parent then
+		batonRibbonTrail.Color = ColorSequence.new(accent, ribbonEnd)
+	end
+	if batonGlowLight and batonGlowLight.Parent then
+		batonGlowLight.Color = accent
+	end
+	if batonCrackleEmitter and batonCrackleEmitter.Parent then
+		batonCrackleEmitter.Color = ColorSequence.new(Color3.new(1, 1, 1), accent)
+	end
+end
+
+local function findOrComputeBatonAttachment(handle: BasePart, preferredName: string, legacyName: string, fallbackPos: Vector3): Attachment
+	local preferred = handle:FindFirstChild(preferredName)
+	if preferred and preferred:IsA("Attachment") then
+		return preferred
+	end
+	local legacy = handle:FindFirstChild(legacyName)
+	if legacy and legacy:IsA("Attachment") then
+		return legacy
+	end
+	local att = Instance.new("Attachment")
+	att.Name = preferredName
+	att.Position = fallbackPos
+	att.Parent = handle
+	return att
+end
 
 local function attachBatonTrail(handle: BasePart)
 	local existingCore = handle:FindFirstChild(BATON_CORE_TRAIL)
 	local existingRibbon = handle:FindFirstChild(BATON_RIBBON_TRAIL)
 	local existingLight = handle:FindFirstChild("FNABKBatonGlow")
+	local existingCrackle = handle:FindFirstChild(BATON_CRACKLE_NAME, true)
 	if existingCore and existingCore:IsA("Trail") and existingRibbon and existingRibbon:IsA("Trail") then
 		batonCoreTrail = existingCore
 		batonRibbonTrail = existingRibbon
 		batonGlowLight = if existingLight and existingLight:IsA("PointLight") then existingLight else nil
+		batonCrackleEmitter = if existingCrackle and existingCrackle:IsA("ParticleEmitter") then existingCrackle else nil
 		return
 	end
 
-	local top = handle:FindFirstChild("TrailTop")
-	if not top or not top:IsA("Attachment") then
-		local att = Instance.new("Attachment")
-		att.Name = "TrailTop"
-		att.Position = Vector3.new(0, 1.35, 0)
-		att.Parent = handle
-		top = att
-	end
-
-	local mid = handle:FindFirstChild("TrailMid")
-	if not mid or not mid:IsA("Attachment") then
-		local att = Instance.new("Attachment")
-		att.Name = "TrailMid"
-		att.Position = Vector3.new(0, 0.2, 0)
-		att.Parent = handle
-		mid = att
-	end
-
-	local bottom = handle:FindFirstChild("TrailBottom")
-	if not bottom or not bottom:IsA("Attachment") then
-		local att = Instance.new("Attachment")
-		att.Name = "TrailBottom"
-		att.Position = Vector3.new(0, -0.35, 0)
-		att.Parent = handle
-		bottom = att
-	end
+	local halfY = handle.Size.Y * 0.5
+	local top = findOrComputeBatonAttachment(handle, "BatonTipAttachment", "TrailTop", Vector3.new(0, math.max(1.2, halfY), 0))
+	local mid = findOrComputeBatonAttachment(handle, "BatonMidAttachment", "TrailMid", Vector3.new(0, math.max(0.2, halfY * 0.2), 0))
+	local bottom = findOrComputeBatonAttachment(handle, "BatonBaseAttachment", "TrailBottom", Vector3.new(0, -math.min(0.35, halfY * 0.3), 0))
 
 	local core = Instance.new("Trail")
 	core.Name = BATON_CORE_TRAIL
-	core.Attachment0 = top :: Attachment
-	core.Attachment1 = mid :: Attachment
+	core.Attachment0 = top
+	core.Attachment1 = mid
 	core.Lifetime = 0.14
 	core.LightEmission = 1
 	core.MinLength = 0.04
 	core.Enabled = false
-	core.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(140, 242, 255))
+	core.Color = ColorSequence.new(Color3.new(1, 1, 1), ICE_CYAN)
 	core.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.05),
 		NumberSequenceKeypoint.new(1, 1),
@@ -637,13 +649,13 @@ local function attachBatonTrail(handle: BasePart)
 
 	local ribbon = Instance.new("Trail")
 	ribbon.Name = BATON_RIBBON_TRAIL
-	ribbon.Attachment0 = top :: Attachment
-	ribbon.Attachment1 = bottom :: Attachment
+	ribbon.Attachment0 = top
+	ribbon.Attachment1 = bottom
 	ribbon.Lifetime = 0.24
 	ribbon.LightEmission = 0.9
 	ribbon.MinLength = 0.04
 	ribbon.Enabled = false
-	ribbon.Color = ColorSequence.new(Color3.fromRGB(40, 200, 255), Color3.fromRGB(20, 120, 255))
+	ribbon.Color = ColorSequence.new(ICE_CYAN, Color3.fromRGB(20, 120, 255))
 	ribbon.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.25),
 		NumberSequenceKeypoint.new(1, 1),
@@ -653,12 +665,27 @@ local function attachBatonTrail(handle: BasePart)
 
 	local glow = Instance.new("PointLight")
 	glow.Name = "FNABKBatonGlow"
-	glow.Color = Color3.fromRGB(80, 220, 255)
+	glow.Color = ICE_CYAN
 	glow.Brightness = 0.7
 	glow.Range = 6
 	glow.Shadows = false
 	glow.Parent = handle
 	batonGlowLight = glow
+
+	local crackle = Instance.new("ParticleEmitter")
+	crackle.Name = BATON_CRACKLE_NAME
+	crackle.Rate = if isReducedFlash() then 0 else 6
+	crackle.Lifetime = NumberRange.new(0.14, 0.26)
+	crackle.Speed = NumberRange.new(0.6, 1.8)
+	crackle.SpreadAngle = Vector2.new(180, 180)
+	crackle.LightEmission = 1
+	crackle.Color = ColorSequence.new(Color3.new(1, 1, 1), ICE_CYAN)
+	crackle.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.09),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	crackle.Parent = top
+	batonCrackleEmitter = crackle
 end
 
 local function inspectBatonTool(tool: Instance)
@@ -696,6 +723,7 @@ local function watchLocalCharacter(character: Model)
 			batonCoreTrail = nil
 			batonRibbonTrail = nil
 			batonGlowLight = nil
+			batonCrackleEmitter = nil
 		end
 	end)
 end
@@ -782,7 +810,7 @@ local function spawnMeleeHitBurst()
 	end
 end
 
--- 5-segment curved double-layered energy crescent matching the 3-hit martial combo.
+-- Dynamically swept 7-segment curved blade arc animated over 0.16s on RenderStepped.
 local function spawnBatonSlashArc(combo: number)
 	if isReducedFlash() then
 		return
@@ -792,44 +820,116 @@ local function spawnBatonSlashArc(combo: number)
 		return
 	end
 
+	local isFinisher = combo == 3
+	local coreColor = if isFinisher then Color3.fromRGB(255, 245, 200) else Color3.new(1, 1, 1)
+	local ribbonColor = if isFinisher then SOLAR_GOLD else ICE_CYAN
 	local tilt = if combo == 1
-		then CFrame.Angles(0, 0, math.rad(-32))
-		elseif combo == 2 then CFrame.Angles(0, 0, math.rad(148))
+		then CFrame.Angles(0, 0, math.rad(-34))
+		elseif combo == 2 then CFrame.Angles(0, 0, math.rad(146))
 		else CFrame.Angles(0, 0, math.rad(90))
-	local coreColor = Color3.new(1, 1, 1)
-	local ribbonColor = if combo == 3 then Color3.fromRGB(255, 200, 85) else Color3.fromRGB(45, 200, 255)
-	local baseCF = root.CFrame * CFrame.new(0, 0.4, -2.5) * tilt
 
-	for seg = -2, 2 do
-		local segAngle = CFrame.Angles(0, math.rad(seg * 18), 0)
-		local startCF = baseCF * segAngle * CFrame.new(0, 0, -0.45)
-		local endCF = baseCF * segAngle * CFrame.new(0, 0, -1.45)
+	local baseCF = root.CFrame * CFrame.new(0, 0.45, -1.6) * tilt
+	local arcRadius = 2.65
+	local segCount = 7
+	local startAngle = math.rad(-60)
+	local endAngle = math.rad(60)
+	local duration = 0.16
 
-		local core = createVfxPart("FNABKSlashCoreVFX", coreColor, 0.08)
-		core.Size = Vector3.new(1.05, 0.05, 0.16)
-		core.CFrame = startCF
-		TweenService:Create(core, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			CFrame = endCF,
-			Size = Vector3.new(1.35, 0.03, 0.22),
+	type ArcSeg = {
+		core: Part,
+		ribbon: Part,
+		angle: number,
+		threshold: number,
+	}
+	local segments: { ArcSeg } = {}
+	for i = 1, segCount do
+		local frac = (i - 1) / (segCount - 1)
+		local angle = startAngle + (endAngle - startAngle) * frac
+		local core = createVfxPart("FNABKSlashCoreVFX", coreColor, 1)
+		core.Size = Vector3.new(0.85, 0.05, 0.16)
+		local ribbon = createVfxPart("FNABKSlashRibbonVFX", ribbonColor, 1)
+		ribbon.Size = Vector3.new(1.0, 0.08, 0.48)
+		table.insert(segments, {
+			core = core,
+			ribbon = ribbon,
+			angle = angle,
+			threshold = frac * 0.55,
+		})
+	end
+
+	local elapsed = 0
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function(dt: number)
+		elapsed += dt
+		local t = math.clamp(elapsed / duration, 0, 1)
+		if t >= 1 then
+			conn:Disconnect()
+			for _, seg in ipairs(segments) do
+				seg.core:Destroy()
+				seg.ribbon:Destroy()
+			end
+			return
+		end
+
+		for _, seg in ipairs(segments) do
+			if t >= seg.threshold then
+				local localT = math.clamp((t - seg.threshold) / (1 - seg.threshold), 0, 1)
+				local ease = 1 - (1 - localT) * (1 - localT)
+				local r = arcRadius + ease * 0.95
+				local segCF = baseCF * CFrame.Angles(0, seg.angle, 0) * CFrame.new(0, 0, -r)
+				seg.core.CFrame = segCF
+				seg.core.Size = Vector3.new(0.85 + ease * 0.4, 0.04, 0.18 + ease * 0.08)
+				seg.core.Transparency = math.clamp(0.06 + localT * 0.94, 0, 1)
+
+				seg.ribbon.CFrame = segCF * CFrame.new(0, 0, 0.14)
+				seg.ribbon.Size = Vector3.new(1.0 + ease * 0.45, 0.06, 0.5 + ease * 0.25)
+				seg.ribbon.Transparency = math.clamp(0.24 + localT * 0.76, 0, 1)
+			end
+		end
+	end)
+
+	if isFinisher then
+		local downParams = RaycastParams.new()
+		downParams.FilterType = Enum.RaycastFilterType.Exclude
+		if localPlayer.Character then
+			downParams.FilterDescendantsInstances = { localPlayer.Character }
+		end
+		downParams.RespectCanCollide = true
+		local ahead = (root.CFrame * CFrame.new(0, 1, -3.6)).Position
+		local groundHit = Workspace:Raycast(ahead, Vector3.new(0, -10, 0), downParams)
+		local groundPos = if groundHit then groundHit.Position + Vector3.new(0, 0.06, 0) else (root.Position + root.CFrame.LookVector * 3.6 - Vector3.new(0, 2.8, 0))
+
+		local slamRing = createVfxPart("FNABKSlamRingVFX", SOLAR_GOLD, 0.18)
+		slamRing.Shape = Enum.PartType.Cylinder
+		slamRing.Size = Vector3.new(0.14, 1.2, 1.2)
+		slamRing.CFrame = CFrame.new(groundPos) * CFrame.Angles(0, 0, math.rad(90))
+		TweenService:Create(slamRing, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(0.05, 8.2, 8.2),
 			Transparency = 1,
 		}):Play()
-		Debris:AddItem(core, 0.2)
+		Debris:AddItem(slamRing, 0.24)
 
-		local ribbon = createVfxPart("FNABKSlashRibbonVFX", ribbonColor, 0.28)
-		ribbon.Size = Vector3.new(1.2, 0.08, 0.46)
-		ribbon.CFrame = startCF * CFrame.new(0, 0, 0.12)
-		TweenService:Create(ribbon, TweenInfo.new(0.19, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			CFrame = endCF * CFrame.new(0, 0, 0.15),
-			Size = Vector3.new(1.55, 0.04, 0.65),
-			Transparency = 1,
-		}):Play()
-		Debris:AddItem(ribbon, 0.21)
+		spawnBallisticBurst(groundPos, 5, Color3.fromRGB(64, 70, 78), 10, 20, 52, 0.42, true)
 	end
 end
 
 -- 4-point star-cross clash flare, jagged lightning bolts, ballistic sparks, debris, and double ground shockwave.
 local function spawnImpactShockwave(hitPos: Vector3, isDefeat: boolean, targetModel: Instance?)
-	local shockColor = if isDefeat then Color3.fromRGB(255, 190, 75) else Color3.fromRGB(95, 232, 255)
+	local npcType = if targetModel and targetModel:IsA("Model") then targetModel:GetAttribute("NPCType") else nil
+	local isStudent = npcType == "Student"
+	local isMachine = npcType == "Machine"
+	local isCreatureOrMimic = npcType == "Creature" or npcType == "Mimic"
+
+	local shockColor = if isStudent
+		then Color3.fromRGB(235, 70, 65)
+		elseif isMachine or isDefeat then SOLAR_GOLD
+		else Color3.fromRGB(95, 232, 255)
+	local boltColor = if isMachine then Color3.fromRGB(80, 195, 255) else shockColor
+	local sparkColor = if isMachine
+		then Color3.fromRGB(255, 200, 75)
+		elseif isCreatureOrMimic then Color3.fromRGB(235, 65, 85)
+		else Color3.fromRGB(255, 225, 130)
+
 	local groundPos = Vector3.new(hitPos.X, hitPos.Y - 2, hitPos.Z)
 	local downParams = RaycastParams.new()
 	downParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -847,16 +947,17 @@ local function spawnImpactShockwave(hitPos: Vector3, isDefeat: boolean, targetMo
 		groundPos = groundHit.Position + Vector3.new(0, 0.06, 0)
 	end
 
-	-- Double concentric ground shockwave rings
-	for idx = 0, 1 do
+	-- Ground shockwave rings (Student: single brief warning red ring; enemies: double concentric rings)
+	local ringCount = if isStudent then 1 else 2
+	for idx = 0, ringCount - 1 do
 		local delaySec = idx * 0.06
 		local function emitRing()
 			local ring = createVfxPart("FNABKImpactShockwaveVFX", shockColor, if isReducedFlash() then 0.55 else 0.18)
 			ring.Shape = Enum.PartType.Cylinder
 			ring.Size = Vector3.new(0.14, 1.2, 1.2)
 			ring.CFrame = CFrame.new(groundPos) * CFrame.Angles(0, 0, math.rad(90))
-			local endDiam = (if isDefeat then 10.5 else 7.5) * (if idx == 1 then 0.72 else 1)
-			TweenService:Create(ring, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			local endDiam = (if isStudent then 5.2 elseif isDefeat then 10.5 else 7.5) * (if idx == 1 then 0.72 else 1)
+			TweenService:Create(ring, TweenInfo.new(if isStudent then 0.18 else 0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 				Size = Vector3.new(0.05, endDiam, endDiam),
 				Transparency = 1,
 			}):Play()
@@ -869,7 +970,7 @@ local function spawnImpactShockwave(hitPos: Vector3, isDefeat: boolean, targetMo
 		end
 	end
 
-	if not isReducedFlash() then
+	if not isReducedFlash() and not isStudent then
 		-- 4-point anisotropic star-cross clash flare
 		local cam = Workspace.CurrentCamera
 		local flareCF = if cam then CFrame.lookAt(hitPos, cam.CFrame.Position) else CFrame.new(hitPos)
@@ -915,11 +1016,18 @@ local function spawnImpactShockwave(hitPos: Vector3, isDefeat: boolean, targetMo
 			if dir.Magnitude < 0.01 then
 				dir = Vector3.xAxis
 			end
-			spawnLightningBolt(hitPos, hitPos + dir.Unit * rng:NextNumber(3.5, 6.2), shockColor, 5, 0.14)
+			spawnLightningBolt(hitPos, hitPos + dir.Unit * rng:NextNumber(3.5, 6.2), boltColor, 5, 0.14)
 		end
 
-		-- Molten ballistic spark shower + ground debris cubes
-		spawnBallisticBurst(hitPos, if isDefeat then 16 else 10, Color3.fromRGB(255, 225, 130), 18, 34, 42, 0.36, false)
+		-- Ballistic spark shower + ground debris cubes
+		local sparkCount = if isDefeat then 16 else 10
+		if isCreatureOrMimic then
+			spawnBallisticBurst(hitPos, math.ceil(sparkCount * 0.5), sparkColor, 18, 34, 42, 0.36, false)
+			spawnBallisticBurst(hitPos, math.floor(sparkCount * 0.5), ICE_CYAN, 18, 34, 42, 0.36, false)
+		else
+			spawnBallisticBurst(hitPos, sparkCount, sparkColor, 18, 34, 42, 0.36, false)
+		end
+
 		local combo = localPlayer:GetAttribute("FNABKSwingCombo")
 		if isDefeat or combo == 3 then
 			spawnBallisticBurst(groundPos, 6, Color3.fromRGB(50, 56, 64), 10, 22, 55, 0.45, true)
@@ -933,7 +1041,7 @@ local function spawnImpactShockwave(hitPos: Vector3, isDefeat: boolean, targetMo
 		end
 		local hitFlash = Instance.new("Highlight")
 		hitFlash.Name = "FNABKHitFlash"
-		hitFlash.FillColor = if isDefeat then Color3.fromRGB(255, 215, 130) else Color3.new(1, 1, 1)
+		hitFlash.FillColor = if isStudent then Color3.fromRGB(235, 70, 65) elseif isDefeat then Color3.fromRGB(255, 215, 130) else Color3.new(1, 1, 1)
 		hitFlash.FillTransparency = if isReducedFlash() then 0.65 else 0.18
 		hitFlash.OutlineColor = shockColor
 		hitFlash.OutlineTransparency = 0
@@ -958,6 +1066,24 @@ end)
 localPlayer:GetAttributeChangedSignal("FNABKSwingSeq"):Connect(function()
 	local raw = localPlayer:GetAttribute("FNABKSwingCombo")
 	local combo = if typeof(raw) == "number" then raw else 1
+	applyBatonComboColor(combo)
+	batonTrailVersion += 1
+	local version = batonTrailVersion
+	local glow = batonGlowLight
+	if glow and glow.Parent and not isReducedFlash() then
+		glow.Brightness = 1.6
+	end
+	task.delay(0.06, function()
+		if batonTrailVersion == version then
+			activateBatonTrail()
+		end
+	end)
+end)
+
+localPlayer:GetAttributeChangedSignal("FNABKSwingStrikeSeq"):Connect(function()
+	local raw = localPlayer:GetAttribute("FNABKSwingCombo")
+	local combo = if typeof(raw) == "number" then raw else 1
+	applyBatonComboColor(combo)
 	activateBatonTrail()
 	spawnBatonSlashArc(combo)
 end)

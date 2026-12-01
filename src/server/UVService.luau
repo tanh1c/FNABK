@@ -44,13 +44,63 @@ local function makeRemote(folder: Folder, name: string): RemoteEvent
 	return remote
 end
 
+local function makeUVPart(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material
+): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = size
+	part.CFrame = cf
+	part.Color = color
+	part.Material = material
+	part.Anchored = false
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.Massless = true
+	part.CastShadow = false
+	part.Parent = parent
+	return part
+end
+
 local function createUVDevice(): Tool
 	local tool = Instance.new("Tool")
 	tool.Name = UV_DEVICE_NAME
-	tool.RequiresHandle = false
+	tool.RequiresHandle = true
 	tool.CanBeDropped = false
+	tool.Grip = CFrame.new(0, -0.1, 0.05)
 	tool.ToolTip = "UV Device | F to stun a Mimic"
 	tool:SetAttribute("FNABKServerGrantedUV", true)
+
+	local bodyDark = Color3.fromRGB(28, 32, 38)
+	local bezelMetal = Color3.fromRGB(54, 62, 72)
+	local uvViolet = Color3.fromRGB(165, 95, 255)
+
+	local handle = makeUVPart(tool, "Handle", Vector3.new(0.28, 0.48, 0.3), CFrame.identity, bodyDark, Enum.Material.SmoothPlastic)
+	makeUVPart(tool, "EmitterBody", Vector3.new(0.38, 0.38, 0.85), CFrame.new(0, 0.24, -0.3), bezelMetal, Enum.Material.Metal)
+	makeUVPart(tool, "EmitterShroud", Vector3.new(0.46, 0.46, 0.24), CFrame.new(0, 0.24, -0.78), bodyDark, Enum.Material.Metal)
+	makeUVPart(tool, "UVLens", Vector3.new(0.32, 0.32, 0.08), CFrame.new(0, 0.24, -0.9), uvViolet, Enum.Material.Neon)
+	makeUVPart(tool, "ChargeStrip", Vector3.new(0.08, 0.06, 0.46), CFrame.new(0, 0.44, -0.32), uvViolet, Enum.Material.Neon)
+
+	for _, part in ipairs(tool:GetChildren()) do
+		if part:IsA("BasePart") and part ~= handle then
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = handle
+			weld.Part1 = part
+			weld.Parent = handle
+		end
+	end
+
+	local muzzleAtt = Instance.new("Attachment")
+	muzzleAtt.Name = "MuzzleAttachment"
+	muzzleAtt.Position = Vector3.new(0, 0.24, -0.95)
+	muzzleAtt.Parent = handle
+
 	return tool
 end
 
