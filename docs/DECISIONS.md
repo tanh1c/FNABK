@@ -237,3 +237,16 @@
 - Development effort / risks: Visual polish, 3D waypoint legibility across resolutions, 4-creature roster balance, and `WorldVFX` frame cost on target Intel Iris Xe hardware require live Roblox Studio Play verification.
 - Validation evidence: Local `rokit install`, `luau-lsp --version` (`1.70.1`), `rojo sourcemap default.project.json`, and `luau-lsp analyze --platform=standard` on pure shared modules (`AudioCatalog.luau`, `GameConfig.luau`) verified locally; live Roblox Studio Play/Team-Test verification remains pending.
 - Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
+
+### CR-022: Sprint 5 "Bách Khoa Night Watch" HUD/UX/VFX overhaul
+- Date / owner / reviewer: 2026-12-01 / AI-assisted Sprint 5 implementation pass / student team and CO3045 instructor review pending (`AGENTS.md` Rule 1).
+- Current baseline and AC IDs: [GDD.md](GDD.md) survival prototype (CR-014 through CR-021); SURV-01, SURV-02, SURV-03, SURV-05, SURV-06, SURV-07, SURV-08, SURV-11, SURV-12.
+- Proposed modification:
+  1. **Night Watch Theme & Native Vector Icons (`UITheme`):** Add `UITheme` gradients, tactical corner brackets, and 11 native vector-geometry icons (0 asset uploads).
+  2. **Core HUD & Combat Readability (`Bootstrap`, `InventoryHud`, `MainMenu`, `PartyHud`, `ActionBar`):** Upgrade `Bootstrap` with segmented HP + damage lag trail, dynamic crosshair (crouch/velocity/recoil kick), and directional damage indicator; polish `InventoryHud`, `MainMenu`, `PartyHud`, and `ActionBar` visuals.
+  3. **Phase Banners, Camera Juice & Custom Prompts:** Add `PhaseBanner.client.luau` (`CanvasGroup` Nightfall/Dawn/Extraction banners), `CameraJuice.client.luau` (sprint/crouch FOV + reduced-flash-aware trauma shake), and `CustomPrompts.client.luau` (Night Watch `BillboardGui` prompts with hold progress & click/tap).
+  4. **Weapon & World VFX (`FirearmService`, `WorldVFX`):** Add `FirearmService.luau` `FirearmVFX` remote + `WorldVFX.client.luau` muzzle flashes, `Beam` tracers, impact sparks, Baton `Trail`, 3-ring Scanner radar, UV spark streaks, Medkit healing motes, and subtle Night ambient motes.
+- Rationale and player experience impact: Establishes a cohesive "Bách Khoa Night Watch" visual identity with zero Roblox asset uploads, improves combat/damage feedback and interaction clarity across PC and click/tap inputs, and respects `FNABKReducedFlash` accessibility settings.
+- Development effort / risks: Visual legibility across resolutions, camera trauma feel, `CustomPrompts` click/tap ergonomics, and `WorldVFX` frame cost on target Intel Iris Xe hardware require live Roblox Studio Play verification.
+- Validation evidence: Local `rojo build` (`default.project.json`, `campus-tools.project.json`), `lune run tools/run_pure_tests.luau` (18/18 passed), `selene src tools` (0 errors, 0 warnings, 0 parse errors), `luau-lsp analyze --platform=standard src/shared/AudioCatalog.luau src/shared/GameConfig.luau`, and external URL check on `src/` (0 matches) succeeded; live Roblox Studio Play/Team-Test verification remains pending.
+- Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.

@@ -85,6 +85,9 @@ Sprint 3 additions and decompositions (CR-020):
 Sprint 4 additions (CR-021):
 - **Client (`src/client`):** `ActionBar.client.luau` (ability/item cooldown strip), `WorldWaypoints.client.luau` (objective and station waypoint markers), and `WorldVFX.client.luau` (local environmental and world-prop visual effects), alongside HUD layout updates (compact 2x2 utility dock, passive Trust badge, Day/Night progress bar, dual Food/Water bars, and hover/modal transitions).
 
+Sprint 5 additions (CR-022):
+- **Client (`src/client`):** `PhaseBanner.client.luau` (`CanvasGroup` Nightfall/Dawn/Extraction banners), `CameraJuice.client.luau` (sprint/crouch FOV and reduced-flash-aware trauma shake), and `CustomPrompts.client.luau` (Night Watch `BillboardGui` prompts with hold progress and click/tap), alongside `UITheme` gradients/brackets/native vector icons, `Bootstrap` segmented HP/dynamic crosshair/directional damage indicator, `InventoryHud`/`MainMenu`/`PartyHud`/`ActionBar` visual polish, and `FirearmService` `FirearmVFX` + `WorldVFX` combat/ambient effects.
+
 ## Trust boundary
 
 `SurvivorHealth` is a server-only shared hit path for baton and prototype pistol targets (SURV-13). It tracks prototype survivor health as model attributes and schedules one recovery on incapacitation; clients cannot choose damage. The current pose assumes anchored graybox students. The 60-second timer is not yet persisted or tied to session pause, and self-defense and survivor interactions remain unimplemented.
