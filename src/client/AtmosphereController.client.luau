@@ -132,8 +132,14 @@ local function ensureAtmosphere(): Atmosphere
 end
 
 local function ensureColorCorrection(): ColorCorrectionEffect
-	local existing = Lighting:FindFirstChild("FNABKColorCorrection")
-	if existing and existing:IsA("ColorCorrectionEffect") then
+	local named = Lighting:FindFirstChild("FNABKCampusGrade") or Lighting:FindFirstChild("FNABKColorCorrection")
+	if named and named:IsA("ColorCorrectionEffect") then
+		named.Enabled = true
+		return named
+	end
+	local existing = Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
+	if existing then
+		existing.Enabled = true
 		return existing
 	end
 	local cc = Instance.new("ColorCorrectionEffect")

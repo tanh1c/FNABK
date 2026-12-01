@@ -12,6 +12,7 @@ local Firearm = require(script.Parent:WaitForChild("Firearm"))
 local FirearmService = require(script.Parent:WaitForChild("FirearmService"))
 local Inventory = require(script.Parent:WaitForChild("Inventory"))
 local Needs = require(script.Parent:WaitForChild("Needs"))
+local PickupVisuals = require(script.Parent:WaitForChild("PickupVisuals"))
 local SessionSupplies = require(script.Parent:WaitForChild("SessionSupplies"))
 local SupplyDropService = require(script.Parent:WaitForChild("SupplyDropService"))
 local SurvivorHelp = require(script.Parent:WaitForChild("SurvivorHelp"))
@@ -186,6 +187,7 @@ function MedkitService.Start(
 		bag.CanCollide = false
 		bag.Color = Color3.fromRGB(103, 82, 55)
 		bag.Parent = map
+		PickupVisuals.attachRecoveryBagVisual(bag)
 
 		local contents = Inventory.snapshot(slots)
 		local bagWeapons: { [string]: FirearmService.FirearmEntry } = {}
@@ -425,6 +427,7 @@ function MedkitService.Start(
 		repair.CanCollide = false
 		repair.Color = Color3.fromRGB(72, 78, 73)
 		repair.Parent = map
+		PickupVisuals.attachRepairPropVisual(repair)
 		local repairPrompt = Instance.new("ProximityPrompt")
 		repairPrompt.Name = "SurvivorRepair"
 		repairPrompt.ActionText = "Repair: 1 scrap"

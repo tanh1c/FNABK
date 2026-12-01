@@ -74,7 +74,7 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 	local machineNoticeAt: { [Player]: number } = {}
 	Players.PlayerRemoving:Connect(function(player) machineNoticeAt[player] = nil end)
 	local gallery = ServerStorage:FindFirstChild("FNABK_Marketplace_Roster_Gallery_20261104")
-	local creatureNames = { "Creature 9921746699", "Creature 10699449494", "Creature 137189209569355" }
+	local creatureNames = { "Creature 9921746699", "Creature 10699449494", "Creature 137189209569355", "Creature 99824847238106" }
 	local function activeWaveCount(): number
 		local count = 0
 		for _, enemy in ipairs(folder:GetChildren()) do

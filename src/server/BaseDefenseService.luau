@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 local Inventory = require(script.Parent:WaitForChild("Inventory"))
 local BasePower = require(script.Parent:WaitForChild("BasePower"))
 local Barricade = require(script.Parent:WaitForChild("Barricade"))
+local PickupVisuals = require(script.Parent:WaitForChild("PickupVisuals"))
 
 export type Context = {
 	map: Folder,
@@ -116,6 +117,33 @@ function BaseDefenseService.Start(ctx: Context)
 				post.Parent = frame
 			end
 
+			local planksFolder = Instance.new("Folder")
+			planksFolder.Name = "BarricadePlanks"
+			planksFolder.Parent = barricade
+			local planks: { Part } = {}
+			local plankLayouts = {
+				{ offset = CFrame.new(0, -2.1, -0.15) * CFrame.Angles(0, 0, math.rad(3)), color = Color3.fromRGB(115, 86, 58) },
+				{ offset = CFrame.new(0, -0.7, 0.12) * CFrame.Angles(0, 0, math.rad(-4)), color = Color3.fromRGB(102, 76, 51) },
+				{ offset = CFrame.new(0, 0.8, -0.12) * CFrame.Angles(0, 0, math.rad(2.5)), color = Color3.fromRGB(122, 92, 62) },
+				{ offset = CFrame.new(0, 2.2, 0.15) * CFrame.Angles(0, 0, math.rad(-3.5)), color = Color3.fromRGB(98, 73, 49) },
+			}
+			for index, layout in ipairs(plankLayouts) do
+				local plank = Instance.new("Part")
+				plank.Name = "Plank" .. tostring(index)
+				plank.Size = Vector3.new(5.6, 0.75, 0.25)
+				plank.CFrame = closed * layout.offset
+				plank.Anchored = true
+				plank.CanCollide = false
+				plank.CanTouch = false
+				plank.CanQuery = false
+				plank.CastShadow = false
+				plank.Material = Enum.Material.WoodPlanks
+				plank.Color = layout.color
+				plank.Transparency = 1
+				plank.Parent = planksFolder
+				table.insert(planks, plank)
+			end
+
 			local prompt = Instance.new("ProximityPrompt")
 			prompt.Name = "BarricadePrompt"
 			prompt.ActionText = "Install: 3 scrap + 1 cloth"
@@ -131,7 +159,16 @@ function BaseDefenseService.Start(ctx: Context)
 				barricade.CanCollide = state.installed and state.health > 0
 				-- Firearm rays must pass through a destroyed or uninstalled barricade.
 				barricade.CanQuery = barricade.CanCollide
-				barricade.Transparency = if barricade.CanCollide then 0.15 else 1
+				barricade.Transparency = 1
+				local visiblePlanks = if not state.installed or state.health <= 0
+					then 0
+					elseif state.health > 75 then 4
+					elseif state.health > 50 then 3
+					elseif state.health > 25 then 2
+					else 1
+				for index, plank in ipairs(planks) do
+					plank.Transparency = if index <= visiblePlanks then 0 else 1
+				end
 				for _, post in ipairs(frame:GetChildren()) do
 					if post:IsA("BasePart") then
 						post.Transparency = if state.installed and state.health == 0 then 0 else 1
@@ -229,6 +266,7 @@ function BaseDefenseService.Start(ctx: Context)
 		chest.CanCollide = false
 		chest.Color = Color3.fromRGB(92, 79, 62)
 		chest.Parent = map
+		PickupVisuals.attachStorageVisual(chest)
 		storages[anchor.Name] = Inventory.new()
 		storageRevision[anchor.Name] = 0
 		storagePoints[anchor.Name] = chest
@@ -338,6 +376,7 @@ function BaseDefenseService.Start(ctx: Context)
 		point.Anchored = true
 		point.CanCollide = false
 		point.Parent = map
+		PickupVisuals.attachPowerPanelVisual(point, powered)
 
 		local light = Instance.new("PointLight")
 		light.Name = "RestoredLight"

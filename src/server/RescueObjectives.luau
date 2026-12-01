@@ -2,7 +2,10 @@
 -- Temporary shared rescue stations (SURV-01/11); assignments are server-owned.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
+
+local PickupVisuals = require(script.Parent:WaitForChild("PickupVisuals"))
 local RescueObjectives = {}
 
 -- The complete run must be validated and restored atomically by the future save coordinator.
@@ -97,6 +100,74 @@ function RescueObjectives.Start(campus: Model, signal: () -> boolean, saved: any
 		weld.Part0, weld.Part1, weld.Parent = point, detail, detail
 		return point
 	end
+	local function attachStationAccents(station: BasePart, kind: string, flag: BoolValue)
+		local led = Instance.new("Part")
+		led.Name = "StatusLed"
+		led.Size = Vector3.new(0.28, 0.28, 0.14)
+		led.CFrame = station.CFrame * CFrame.new(0, 0.85, -1.02)
+		led.Material = Enum.Material.Neon
+		led.Anchored, led.CanCollide, led.CanTouch, led.CanQuery, led.CastShadow = true, false, false, false, false
+		led.Parent = station
+
+		local bottom = Instance.new("Attachment")
+		bottom.Name, bottom.Position, bottom.Parent = "BeamBottom", Vector3.new(0, 1, 0), station
+		local top = Instance.new("Attachment")
+		top.Name, top.Position, top.Parent = "BeamTop", Vector3.new(0, 29, 0), station
+		local beam = Instance.new("Beam")
+		beam.Name = "SkyBeam"
+		beam.Attachment0, beam.Attachment1 = bottom, top
+		beam.Width0, beam.Width1 = 0.4, 1.4
+		beam.Transparency = NumberSequence.new(0.55)
+		beam.Color = ColorSequence.new(Color3.fromRGB(145, 220, 255))
+		beam.FaceCamera = true
+		beam.Parent = station
+
+		local function refreshAccents()
+			led.Color = if flag.Value then Color3.fromRGB(45, 212, 191) else Color3.fromRGB(210, 60, 55)
+			beam.Enabled = not flag.Value
+		end
+		flag.Changed:Connect(refreshAccents)
+		refreshAccents()
+
+		local accentOffset = station.CFrame * CFrame.new(-0.65, 1.1, 0)
+		local accent: Instance? = nil
+		if kind == "Transmitter" then
+			local library = ServerStorage:FindFirstChild("FNABK_UserStarterTools_20261104")
+			local radio = library and library:FindFirstChild("Radio")
+			local handle = radio and radio:FindFirstChild("Handle")
+			if handle and handle:IsA("BasePart") then
+				accent = handle:Clone()
+			end
+		else
+			local propsFolder = campus:FindFirstChild("CuratedUserProps_20261104")
+			local propName = if kind == "Power" then "FuelCan" else "LabRecords"
+			local template = propsFolder and propsFolder:FindFirstChild(propName)
+			if template then
+				accent = template:Clone()
+			end
+		end
+		if accent then
+			accent.Name = "StationAccent"
+			PickupVisuals.sanitize(accent)
+			if accent:IsA("BasePart") then
+				accent.Anchored, accent.CanCollide, accent.CanTouch, accent.CanQuery, accent.CastShadow = true, false, false, false, false
+				accent.CFrame = accentOffset
+			elseif accent:IsA("Model") then
+				for _, desc in ipairs(accent:GetDescendants()) do
+					if desc:IsA("BasePart") then
+						desc.Anchored, desc.CanCollide, desc.CanTouch, desc.CanQuery, desc.CastShadow = true, false, false, false, false
+					end
+				end
+				local _, size = accent:GetBoundingBox()
+				local maxExtent = math.max(size.X, size.Y, size.Z)
+				if maxExtent > 0 then
+					accent:ScaleTo(accent:GetScale() * (1.4 / maxExtent))
+				end
+				accent:PivotTo(accentOffset)
+			end
+			accent.Parent = station
+		end
+	end
 	local function prompt(point: BasePart, action: string, callback: (Player) -> (), hold: number?): ProximityPrompt
 		local p = Instance.new("ProximityPrompt")
 		p.ActionText, p.ObjectText = action, point.Name
@@ -162,6 +233,7 @@ function RescueObjectives.Start(campus: Model, signal: () -> boolean, saved: any
 		flag.Value = selected[kind].complete
 		flag.Parent = folder
 		table.insert(flags, flag)
+		attachStationAccents(station, kind, flag)
 		local action: ProximityPrompt
 		local actionText = if kind == "Power" then "Restore power" elseif kind == "Frequency" then "Find frequency" else "Collect transmitter"
 		action = prompt(station, actionText, function() flag.Value = true; action.Enabled = false end, if kind == "Power" then 3 else nil)

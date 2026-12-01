@@ -148,22 +148,54 @@ function HelicopterService.Start(campus: Model, phase: StringValue, finish: (boo
 		-- ponytail: simple non-collidable aircraft shell; replace with a reviewed boardable model.
 		local model = Instance.new("Model")
 		model.Name = "FNABKRescueHelicopter"
-		local function part(name: string, size: Vector3, offset: CFrame, color: Color3)
+		local function part(name: string, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material?, transparency: number?): Part
 			local piece = Instance.new("Part")
 			piece.Name, piece.Size, piece.CFrame = name, size, pad.CFrame * offset
-			piece.Anchored, piece.CanCollide, piece.CanTouch, piece.CanQuery = true, false, false, false
-			piece.Material, piece.Color, piece.Parent = Enum.Material.Metal, color, model
+			piece.Anchored, piece.CanCollide, piece.CanTouch, piece.CanQuery, piece.CastShadow = true, false, false, false, false
+			piece.Material, piece.Color = material or Enum.Material.Metal, color
+			if transparency then piece.Transparency = transparency end
+			piece.Parent = model
+			return piece
 		end
-		local hull, dark = Color3.fromRGB(102, 112, 100), Color3.fromRGB(43, 52, 50)
+		local function wedge(name: string, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material?, transparency: number?): WedgePart
+			local piece = Instance.new("WedgePart")
+			piece.Name, piece.Size, piece.CFrame = name, size, pad.CFrame * offset
+			piece.Anchored, piece.CanCollide, piece.CanTouch, piece.CanQuery, piece.CastShadow = true, false, false, false, false
+			piece.Material, piece.Color = material or Enum.Material.Metal, color
+			if transparency then piece.Transparency = transparency end
+			piece.Parent = model
+			return piece
+		end
+		local hull, dark, glass = Color3.fromRGB(102, 112, 100), Color3.fromRGB(43, 52, 50), Color3.fromRGB(122, 152, 165)
 		part("Roof", Vector3.new(15, 1, 12), CFrame.new(1, 7, 0), hull)
 		part("RearWall", Vector3.new(1, 7, 12), CFrame.new(8, 3.5, 0), hull)
 		part("FrontWall", Vector3.new(1, 7, 12), CFrame.new(-6, 3.5, 0), hull)
 		part("Cockpit", Vector3.new(6, 4, 10), CFrame.new(-9, 3, 0), dark)
+		wedge("NoseFairing", Vector3.new(10, 3.5, 5.5), CFrame.new(-11.5, 2.75, 0) * CFrame.Angles(0, math.rad(90), 0), hull)
+		wedge("CabinFairing", Vector3.new(10, 2.5, 4), CFrame.new(-8, 6.25, 0) * CFrame.Angles(0, math.rad(90), 0), hull)
+		wedge("Windshield", Vector3.new(9.6, 2.6, 4.2), CFrame.new(-9.6, 4.6, 0) * CFrame.Angles(0, math.rad(90), 0), glass, Enum.Material.Glass, 0.35)
+		part("SkidLeft", Vector3.new(18, 0.5, 0.7), CFrame.new(-1, 0.25, -5.5), dark)
+		part("SkidRight", Vector3.new(18, 0.5, 0.7), CFrame.new(-1, 0.25, 5.5), dark)
+		part("StrutFrontLeft", Vector3.new(0.5, 2.2, 0.5), CFrame.new(-5.5, 1.3, -5.2) * CFrame.Angles(math.rad(-15), 0, 0), dark)
+		part("StrutFrontRight", Vector3.new(0.5, 2.2, 0.5), CFrame.new(-5.5, 1.3, 5.2) * CFrame.Angles(math.rad(15), 0, 0), dark)
+		part("StrutRearLeft", Vector3.new(0.5, 2.2, 0.5), CFrame.new(5.5, 1.3, -5.2) * CFrame.Angles(math.rad(-15), 0, 0), dark)
+		part("StrutRearRight", Vector3.new(0.5, 2.2, 0.5), CFrame.new(5.5, 1.3, 5.2) * CFrame.Angles(math.rad(15), 0, 0), dark)
 		part("Tail", Vector3.new(15, 2, 2), CFrame.new(16, 4, 0), hull)
 		part("TailFin", Vector3.new(3, 5, 1), CFrame.new(22, 6, 0), hull)
+		part("TailRotor", Vector3.new(0.4, 4.2, 0.6), CFrame.new(22.5, 6.5, 0.8), dark)
 		part("RotorMast", Vector3.new(1, 2, 1), CFrame.new(1, 8.5, 0), dark)
 		part("RotorA", Vector3.new(28, .3, 1), CFrame.new(1, 9.5, 0), dark)
 		part("RotorB", Vector3.new(1, .3, 28), CFrame.new(1, 9.6, 0), dark)
+		local beaconRed = part("BeaconRed", Vector3.new(0.7, 0.7, 0.7), CFrame.new(22, 8.8, 0), Color3.fromRGB(235, 64, 52), Enum.Material.Neon)
+		local redLight = Instance.new("PointLight")
+		redLight.Color, redLight.Range, redLight.Brightness, redLight.Shadows, redLight.Parent = Color3.fromRGB(235, 64, 52), 18, 1.6, false, beaconRed
+		local beaconWhite = part("BeaconWhite", Vector3.new(0.7, 0.7, 0.7), CFrame.new(1, 10, 0), Color3.fromRGB(245, 248, 255), Enum.Material.Neon)
+		local whiteLight = Instance.new("PointLight")
+		whiteLight.Color, whiteLight.Range, whiteLight.Brightness, whiteLight.Shadows, whiteLight.Parent = Color3.fromRGB(245, 248, 255), 22, 1.4, false, beaconWhite
+		local boardingMount = part("BoardingLampMount", Vector3.new(0.8, 0.3, 0.8), CFrame.new(1, 6.4, 0), dark)
+		local boardingLight = Instance.new("SpotLight")
+		boardingLight.Face, boardingLight.Angle, boardingLight.Range = Enum.NormalId.Bottom, 75, 24
+		boardingLight.Color, boardingLight.Brightness, boardingLight.Shadows, boardingLight.Parent = Color3.fromRGB(255, 214, 158), 2.0, false, boardingMount
 		model.Parent = Workspace
 		craft = model
 	end
