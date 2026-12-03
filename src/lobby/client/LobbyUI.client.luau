@@ -27,14 +27,14 @@ local selectedMaxPlayers = 4
 local isModalOpen = false
 local toastToken = 0
 
--- Top-left HUD Toggle Button: SQUADS [L]
+-- Top-right HUD Toggle Button: SQUADS [L] (avoids top-left CoreGui Menu/Chat overlap)
 local toggleButton = UITheme.createButton(
 	gui,
 	"SquadsToggleButton",
 	"SQUADS [L]",
 	UDim2.fromOffset(168, 44),
-	UDim2.fromOffset(18, 18),
-	Vector2.new(0, 0),
+	UDim2.new(1, -18, 0, 18),
+	Vector2.new(1, 0),
 	UITheme.Colors.SurfaceAlt
 )
 UITheme.addCornerBrackets(toggleButton, UITheme.Colors.Accent, 8)

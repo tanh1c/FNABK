@@ -15,6 +15,8 @@ type Room = LobbyRoomState.Room
 
 local RATE_LIMIT_SECONDS = 0.25
 local STUDIO_DRY_RUN_SECONDS = 3
+local LAUNCH_TIMEOUT_SECONDS = 15
+local LAUNCHED_CODE_TTL_SECONDS = 300
 
 local COLORS = {
 	Open = Color3.fromRGB(34, 193, 168),
@@ -68,6 +70,7 @@ function LobbyRoomService.Start(config: { [string]: any }, pads: { PadRefs })
 	local playerRoomId: { [number]: string } = {}
 	local padRoomId: { [number]: string } = {}
 	local padCountdownEnd: { [number]: number } = {}
+	local launchedCodes: { [string]: number } = {}
 	local lastActionAt: { [number]: number } = {}
 	local codeSeed = math.floor(os.clock() * 1000) + 17
 
@@ -247,6 +250,28 @@ function LobbyRoomService.Start(config: { [string]: any }, pads: { PadRefs })
 		return removed
 	end
 
+	local function hasAnyMemberPresent(room: Room): boolean
+		for _, m in ipairs(room.members) do
+			local plr = Players:GetPlayerByUserId(m.userId)
+			if plr and plr.Parent == Players then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function rollbackLaunchingRoom(room: Room, message: string)
+		LobbyRoomState.rollbackLaunch(room)
+		for _, m in ipairs(room.members) do
+			local plr = Players:GetPlayerByUserId(m.userId)
+			if plr and plr.Parent == Players then
+				stateRemote:FireClient(plr, { kind = "Deploying", deploying = false })
+				sendToast(plr, message, true)
+			end
+		end
+		broadcastAll()
+	end
+
 	local function launchRoom(room: Room, actorId: number?)
 		local okCan, errCan = LobbyRoomState.canLaunch(room, actorId)
 		if not okCan then
@@ -318,70 +343,76 @@ function LobbyRoomService.Start(config: { [string]: any }, pads: { PadRefs })
 				return TeleportService:ReserveServer(survivalPlaceId)
 			end)
 			if not okReserve or type(accessCode) ~= "string" or type(privateServerId) ~= "string" then
-				LobbyRoomState.rollbackLaunch(room)
-				for _, plr in ipairs(memberPlayers) do
-					if plr.Parent == Players then
-						stateRemote:FireClient(plr, { kind = "Deploying", deploying = false })
-						sendToast(plr, "Teleport reservation failed. Please try again.", true)
-					end
-				end
-				broadcastAll()
+				warn(string.format(
+					"[FNABK][Lobby] ReserveServer failed for squad %s (placeId=%d): %s",
+					room.code,
+					survivalPlaceId,
+					tostring(accessCode)
+				))
+				rollbackLaunchingRoom(room, "Teleport reservation failed. Please try again.")
 				return
 			end
 
 			local ticket = LobbyRoomState.buildTicket(room, os.time())
-			local okStore = pcall(function()
+			local okStore, storeErr = pcall(function()
 				local hashMap = MemoryStoreService:GetHashMap("FNABK_RunTickets")
 				hashMap:SetAsync(privateServerId, ticket, ticketTtlSeconds)
 			end)
 			if not okStore then
-				LobbyRoomState.rollbackLaunch(room)
-				for _, plr in ipairs(memberPlayers) do
-					if plr.Parent == Players then
-						stateRemote:FireClient(plr, { kind = "Deploying", deploying = false })
-						sendToast(plr, "Could not register squad run ticket. Please try again.", true)
-					end
-				end
-				broadcastAll()
+				warn(string.format(
+					"[FNABK][Lobby] MemoryStore SetAsync failed for squad %s: %s",
+					room.code,
+					tostring(storeErr)
+				))
+				rollbackLaunchingRoom(room, "Could not register squad run ticket. Please try again.")
 				return
 			end
 
 			local options = Instance.new("TeleportOptions")
 			options.ReservedServerAccessCode = accessCode
 
-			local okTeleport = pcall(function()
+			local okTeleport, teleportErr = pcall(function()
 				TeleportService:TeleportAsync(survivalPlaceId, memberPlayers, options)
 			end)
 			if not okTeleport then
-				LobbyRoomState.rollbackLaunch(room)
-				for _, plr in ipairs(memberPlayers) do
-					if plr.Parent == Players then
-						stateRemote:FireClient(plr, { kind = "Deploying", deploying = false })
-						sendToast(plr, "Teleport failed to start. Squad launch rolled back.", true)
-					end
-				end
-				broadcastAll()
+				warn(string.format(
+					"[FNABK][Lobby] TeleportAsync failed for squad %s: %s",
+					room.code,
+					tostring(teleportErr)
+				))
+				rollbackLaunchingRoom(room, "Teleport failed to start. Squad launch rolled back.")
 				return
 			end
 
-			LobbyRoomState.markLaunched(room)
-			broadcastAll()
+			-- Keep room.status == "Launching" while teleport is in flight so TeleportInitFailed can roll back.
+			task.delay(LAUNCH_TIMEOUT_SECONDS, function()
+				if roomsById[room.id] ~= room or room.status ~= "Launching" then
+					return
+				end
+				if not hasAnyMemberPresent(room) then
+					launchedCodes[room.code] = os.clock()
+					LobbyRoomState.markLaunched(room)
+					cleanupRoom(room)
+					broadcastAll()
+				else
+					warn(string.format("[FNABK][Lobby] Launch watchdog timed out for squad %s", room.code))
+					rollbackLaunchingRoom(room, "Teleport timed out. Please try launching again.")
+				end
+			end)
 		end)
 	end
 
-	TeleportService.TeleportInitFailed:Connect(function(player: Player, _result: Enum.TeleportResult, errorMessage: string)
+	TeleportService.TeleportInitFailed:Connect(function(player: Player, result: Enum.TeleportResult, errorMessage: string)
+		warn(string.format(
+			"[FNABK][Lobby] TeleportInitFailed for %s (%s): %s",
+			player.Name,
+			tostring(result),
+			errorMessage
+		))
 		local rId = playerRoomId[player.UserId]
 		local room = if rId then roomsById[rId] else nil
 		if room and room.status == "Launching" then
-			LobbyRoomState.rollbackLaunch(room)
-			for _, m in ipairs(room.members) do
-				local plr = Players:GetPlayerByUserId(m.userId)
-				if plr then
-					stateRemote:FireClient(plr, { kind = "Deploying", deploying = false })
-					sendToast(plr, "Teleport failed: " .. errorMessage, true)
-				end
-			end
-			broadcastAll()
+			rollbackLaunchingRoom(room, "Teleport failed: " .. errorMessage)
 		end
 	end)
 
@@ -517,6 +548,14 @@ function LobbyRoomService.Start(config: { [string]: any }, pads: { PadRefs })
 				sendToast(player, "Enter a valid 4-character code (e.g. BK-7X4Q).", true)
 				return
 			end
+			local launchedAt = launchedCodes[normalized]
+			if roomByCode[normalized] == nil and launchedAt ~= nil then
+				if (os.clock() - launchedAt) <= LAUNCHED_CODE_TTL_SECONDS then
+					sendToast(player, mapErrorMessage("SquadLocked"), true)
+					return
+				end
+				launchedCodes[normalized] = nil
+			end
 			joinTargetRoom(player, roomByCode[normalized], normalized)
 		elseif action == "LeaveRoom" then
 			if not removePlayerFromCurrentRoom(player.UserId) then
@@ -585,6 +624,16 @@ function LobbyRoomService.Start(config: { [string]: any }, pads: { PadRefs })
 		if room and room.status == "Waiting" then
 			removePlayerFromCurrentRoom(player.UserId)
 			broadcastAll()
+		elseif room and room.status == "Launching" then
+			playerRoomId[player.UserId] = nil
+			task.defer(function()
+				if roomsById[room.id] == room and room.status == "Launching" and not hasAnyMemberPresent(room) then
+					launchedCodes[room.code] = os.clock()
+					LobbyRoomState.markLaunched(room)
+					cleanupRoom(room)
+					broadcastAll()
+				end
+			end)
 		else
 			playerRoomId[player.UserId] = nil
 		end
