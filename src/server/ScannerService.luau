@@ -222,6 +222,7 @@ function ScannerService.Start(map: Folder, config: ScannerConfig)
 	local remotes = getOrCreateFolder(ReplicatedStorage, REMOTE_FOLDER_NAME)
 	local scannerRequest = makeRemote(remotes, "ScannerRequest")
 	local scannerFeedback = makeRemote(remotes, "ScannerFeedback")
+	local actionVfx = makeRemote(remotes, "PlayerActionVFX")
 	local lastRemoteAt: { [Player]: number } = {}
 	local nextScanAt: { [Player]: number } = {}
 	local activeScanToken: { [Player]: number } = {}
@@ -242,6 +243,7 @@ function ScannerService.Start(map: Folder, config: ScannerConfig)
 		lastRemoteAt[player] = nil
 		nextScanAt[player] = nil
 		activeScanToken[player] = nil
+		player:SetAttribute("FNABKScanning", false)
 	end)
 	for _, player in ipairs(Players:GetPlayers()) do
 		registerPlayer(player)
@@ -319,6 +321,8 @@ function ScannerService.Start(map: Folder, config: ScannerConfig)
 
 		local scanToken = (activeScanToken[player] or 0) + 1
 		activeScanToken[player] = scanToken
+		player:SetAttribute("FNABKScanning", true)
+		actionVfx:FireAllClients(player, "Scanner", targetRoot.Position)
 		respond(player, "ScanStarted", string.format("%.1fs", config.scannerDurationSeconds))
 
 		task.spawn(function()
@@ -337,6 +341,7 @@ function ScannerService.Start(map: Folder, config: ScannerConfig)
 				if failure then
 					activeScanToken[player] = nil
 					if player.Parent then
+						player:SetAttribute("FNABKScanning", false)
 						respond(player, failure)
 					end
 					return
@@ -348,6 +353,9 @@ function ScannerService.Start(map: Folder, config: ScannerConfig)
 			end
 			local failure = getScanFailure(player, scanCharacter, map, scanTarget, config)
 			activeScanToken[player] = nil
+			if player.Parent then
+				player:SetAttribute("FNABKScanning", false)
+			end
 			if failure then
 				if player.Parent then
 					respond(player, failure)

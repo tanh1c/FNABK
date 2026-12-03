@@ -314,3 +314,14 @@
   - `tools/studio-qa/VerifyLivePlace.luau`: Added Playtest live-place QA verification script reporting `passed / warned / failed` counts.
   - `docs/RELEASE_CHECKLIST.md`, `docs/ARCHITECTURE.md`, & `docs/DECISIONS.md`: Updated Phase 1 (`22/22` checks), Phase 2 (`SanitizePlaceAssets`, `StreamingEnabled`, `VerifyLivePlace`), Phase 3 (15-minute 2–4 player Team Test script), Phase 4 (standalone Roblox Player Client `SURV-12` profiling note), and Sprint 11 architecture records.
 - Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
+
+## CR-029 — Sprint 12: Multiplayer Animation Parity, NpcAnimator & VFX Overhaul, and Tactical Minimap
+
+- Date: 2026-12-03
+- Context: Co-op animations and combat/gadget VFX needed full multiplayer replication across clients, `NpcAnimator` needed `StreamingEnabled`-safe rig rebuilding and fuzzy `Bone`/`AnimationConstraint` support for Marketplace rigs, and players needed a compact, zero-spoiler (`SURV-06`) tactical Minimap with clean HUD docking.
+- Changes:
+  - `src/server/{CombatService,UVService,ScannerService,MedkitService}.luau` & `src/client/{CombatAnimation.client,InteractionAnimation.client}.luau`: Added `BatonSwing` and `PlayerActionVFX` remotes plus per-player combo/scanning/bandaging/heal attributes so remote clients render teammate Baton combos, UV pulses, Scanner beams, Medkit/Bandage heals, and prompt holds/taps.
+  - `src/client/{NpcAnimator.client,WorldVFX.client}.luau`: Added debounced `DescendantAdded` rig rebuilding for `StreamingEnabled`, `AnimationConstraint` and fuzzy `Bone` role matching, whole-body kinetic motion for unarticulated rigs, all-player 3-tier Baton combo trails/arcs, multiplayer `PlayerActionVFX`, and distance-culled (`< 80` studs) locomotion/enemy ground VFX.
+  - `src/client/Minimap.client.luau`, `src/client/Pistol.client.luau`, & `src/client/Bootstrap.client.luau`: Added bottom-right Night Watch `FNABKMinimap` (`DisplayOrder = 8`, `[N]` toggle, `VIEW_RADIUS = 220` studs, `MapFootprintCodec` streaming-safe campus/helipad/Gate 1/objective dots, and teammate markers with `FNABKMapPos` fallback and zero enemy plotting per `SURV-06`), docked `AmmoStatus` above the minimap via `FNABKMinimapVisible`, and added `{ "N", "Toggle Minimap" }` to `KEYBIND_ROWS` (`controlsOverlay` height `534`).
+  - `docs/ARCHITECTURE.md` & `docs/DECISIONS.md`: Recorded Sprint 12 (`CR-029`) additions.
+- Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.

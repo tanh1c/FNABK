@@ -101,7 +101,11 @@ local function isBlockedAssetId(rawId: string, instanceClass: string): boolean
 
 	local lower = string.lower(trimmed)
 	if string.find(lower, HTTP_PREFIX, 1, true) ~= nil or string.find(lower, HTTPS_PREFIX, 1, true) ~= nil then
-		return true
+		local numericId = extractNumericId(trimmed)
+		if numericId == nil then
+			return true
+		end
+		return BLOCKED_NUMERIC_IDS[numericId] ~= nil
 	end
 
 	local numericId = extractNumericId(trimmed)

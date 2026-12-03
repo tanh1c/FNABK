@@ -49,13 +49,18 @@ type ExtraPart = {
 	offset: CFrame,
 }
 
+type BoneBinding = {
+	bone: Bone,
+	role: JointRole,
+}
+
 type SubRig = {
 	model: Model,
 	visualRoot: BasePart,
 	rootToVisual: CFrame,
 	nodes: { MotorNode },
 	extras: { ExtraPart },
-	bones: { [string]: Bone },
+	boneBindings: { BoneBinding },
 }
 
 type GrayboxLimb = {
@@ -140,6 +145,7 @@ type TrackedNPC = {
 	lastSurvivorHealth: number?,
 	lastMimicState: string?,
 	subRigs: { SubRig },
+	watchedSubModels: { [Model]: boolean },
 	grayboxRig: GrayboxRig?,
 	visuals: EnemyVisualHandle?,
 	connections: { RBXScriptConnection },
@@ -210,6 +216,100 @@ local function classifyRole(jointName: string, part1Name: string): JointRole?
 	return nil
 end
 
+local function detectBoneSide(lowerName: string): ("Left" | "Right")?
+	if
+		string.find(lowerName, "left", 1, true)
+		or string.match(lowerName, "^l[ _%.%-]")
+		or string.match(lowerName, "[ _%.%-]l$")
+		or string.match(lowerName, "[ _%.%-]l[ _%.%-%d]")
+	then
+		return "Left"
+	end
+	if
+		string.find(lowerName, "right", 1, true)
+		or string.match(lowerName, "^r[ _%.%-]")
+		or string.match(lowerName, "[ _%.%-]r$")
+		or string.match(lowerName, "[ _%.%-]r[ _%.%-%d]")
+	then
+		return "Right"
+	end
+	return nil
+end
+
+local function classifyBoneRole(boneName: string): JointRole?
+	local n = string.lower(boneName)
+	if string.find(n, "head", 1, true) or string.find(n, "neck", 1, true) then
+		return "Neck"
+	elseif
+		string.find(n, "spine", 1, true)
+		or string.find(n, "chest", 1, true)
+		or string.find(n, "torso", 1, true)
+		or string.find(n, "pelvis", 1, true)
+		or string.find(n, "hips", 1, true)
+		or n == "waist"
+	then
+		return "Waist"
+	end
+
+	local side = detectBoneSide(n)
+	if not side then
+		return nil
+	end
+
+	if string.find(n, "hand", 1, true) or string.find(n, "wrist", 1, true) then
+		return if side == "Left" then "LeftWrist" else "RightWrist"
+	elseif
+		string.find(n, "forearm", 1, true)
+		or string.find(n, "lowerarm", 1, true)
+		or string.find(n, "lower_arm", 1, true)
+		or string.find(n, "lower arm", 1, true)
+		or string.find(n, "elbow", 1, true)
+	then
+		return if side == "Left" then "LeftElbow" else "RightElbow"
+	elseif
+		string.find(n, "upperarm", 1, true)
+		or string.find(n, "upper_arm", 1, true)
+		or string.find(n, "upper arm", 1, true)
+		or string.find(n, "shoulder", 1, true)
+		or string.find(n, "clavicle", 1, true)
+		or string.find(n, "arm", 1, true)
+	then
+		return if side == "Left" then "LeftShoulder" else "RightShoulder"
+	elseif string.find(n, "foot", 1, true) or string.find(n, "ankle", 1, true) then
+		return if side == "Left" then "LeftAnkle" else "RightAnkle"
+	elseif
+		string.find(n, "lowerleg", 1, true)
+		or string.find(n, "lower_leg", 1, true)
+		or string.find(n, "lower leg", 1, true)
+		or string.find(n, "shin", 1, true)
+		or string.find(n, "calf", 1, true)
+		or string.find(n, "knee", 1, true)
+	then
+		return if side == "Left" then "LeftKnee" else "RightKnee"
+	elseif
+		string.find(n, "upleg", 1, true)
+		or string.find(n, "upperleg", 1, true)
+		or string.find(n, "upper_leg", 1, true)
+		or string.find(n, "upper leg", 1, true)
+		or string.find(n, "thigh", 1, true)
+		or string.find(n, "hip", 1, true)
+	then
+		return if side == "Left" then "LeftHip" else "RightHip"
+	elseif string.find(n, "leg", 1, true) then
+		return if side == "Left" then "LeftKnee" else "RightKnee"
+	end
+	return nil
+end
+
+type JointLink = {
+	part0: BasePart,
+	part1: BasePart,
+	pivotIn0: CFrame,
+	name: string,
+	isMotor: boolean,
+	score: number,
+}
+
 local function scoreMotor(motor: Motor6D): number
 	local p0 = motor.Part0
 	local p1 = motor.Part1
@@ -236,9 +336,8 @@ local function buildSubRig(npcRoot: BasePart, visual: Model): SubRig?
 	end
 	local visualRoot: BasePart = visualRootInst
 
-	local bestByPart1: { [BasePart]: Motor6D } = {}
-	local bestScoreByPart1: { [BasePart]: number } = {}
-	local bones: { [string]: Bone } = {}
+	local bestByPart1: { [BasePart]: JointLink } = {}
+	local boneBindings: { BoneBinding } = {}
 
 	for _, desc in ipairs(visual:GetDescendants()) do
 		if desc:IsA("Motor6D") then
@@ -246,26 +345,61 @@ local function buildSubRig(npcRoot: BasePart, visual: Model): SubRig?
 			local p1 = desc.Part1
 			if p0 and p1 and p0:IsA("BasePart") and p1:IsA("BasePart") and p0 ~= p1 and p1 ~= visualRoot then
 				local s = scoreMotor(desc)
-				local prev = bestScoreByPart1[p1]
-				if not prev or s > prev then
-					bestScoreByPart1[p1] = s
-					bestByPart1[p1] = desc
+				local prev = bestByPart1[p1]
+				if not prev or not prev.isMotor or s > prev.score then
+					bestByPart1[p1] = {
+						part0 = p0,
+						part1 = p1,
+						pivotIn0 = CFrame.new(desc.C0.Position),
+						name = desc.Name,
+						isMotor = true,
+						score = s,
+					}
+				end
+			end
+		elseif desc:IsA("AnimationConstraint") then
+			local att0 = desc.Attachment0
+			local att1 = desc.Attachment1
+			local p0 = if att0 then att0.Parent else nil
+			local p1 = if att1 then att1.Parent else nil
+			if att0 and att1 and p0 and p1 and p0:IsA("BasePart") and p1:IsA("BasePart") and p0 ~= p1 and p1 ~= visualRoot then
+				local prev = bestByPart1[p1]
+				if not prev or not prev.isMotor then
+					local bindRel = p0.CFrame:ToObjectSpace(p1.CFrame)
+					local jointRel = att0.CFrame * att1.CFrame:Inverse()
+					local posError = (bindRel.Position - jointRel.Position).Magnitude
+					local s = -posError * 10 + (if STANDARD_JOINT_NAMES[desc.Name] then 5 else 0) - 100
+					if not prev or s > prev.score then
+						bestByPart1[p1] = {
+							part0 = p0,
+							part1 = p1,
+							pivotIn0 = CFrame.new(att0.CFrame.Position),
+							name = desc.Name,
+							isMotor = false,
+							score = s,
+						}
+					end
 				end
 			end
 		elseif desc:IsA("Bone") then
-			bones[string.lower(desc.Name)] = desc
+			local role = classifyBoneRole(desc.Name)
+			if role then
+				table.insert(boneBindings, {
+					bone = desc,
+					role = role,
+				})
+			end
 		end
 	end
 
-	local childrenByPart0: { [BasePart]: { Motor6D } } = {}
-	for _, motor in pairs(bestByPart1) do
-		local p0 = motor.Part0 :: BasePart
-		local list = childrenByPart0[p0]
+	local childrenByPart0: { [BasePart]: { JointLink } } = {}
+	for _, link in pairs(bestByPart1) do
+		local list = childrenByPart0[link.part0]
 		if not list then
 			list = {}
-			childrenByPart0[p0] = list
+			childrenByPart0[link.part0] = list
 		end
-		table.insert(list, motor)
+		table.insert(list, link)
 	end
 
 	local nodes: { MotorNode } = {}
@@ -275,21 +409,21 @@ local function buildSubRig(npcRoot: BasePart, visual: Model): SubRig?
 	while headIndex <= #queue do
 		local parentPart = queue[headIndex]
 		headIndex += 1
-		local motors = childrenByPart0[parentPart]
-		if motors then
-			for _, motor in ipairs(motors) do
-				local childPart = motor.Part1 :: BasePart
+		local links = childrenByPart0[parentPart]
+		if links then
+			for _, link in ipairs(links) do
+				local childPart = link.part1
 				if not drivenParts[childPart] then
 					drivenParts[childPart] = true
 					local bindRel = parentPart.CFrame:ToObjectSpace(childPart.CFrame)
-					local pivotIn0 = CFrame.new(motor.C0.Position)
+					local pivotIn0 = link.pivotIn0
 					local pivotIn1Inv = pivotIn0:Inverse() * bindRel
 					table.insert(nodes, {
 						part0 = parentPart,
 						part1 = childPart,
 						pivotIn0 = pivotIn0,
 						pivotIn1Inv = pivotIn1Inv,
-						role = classifyRole(motor.Name, childPart.Name),
+						role = classifyRole(link.name, childPart.Name),
 					})
 					table.insert(queue, childPart)
 				end
@@ -344,7 +478,7 @@ local function buildSubRig(npcRoot: BasePart, visual: Model): SubRig?
 		rootToVisual = npcRoot.CFrame:ToObjectSpace(visualRoot.CFrame),
 		nodes = nodes,
 		extras = extras,
-		bones = bones,
+		boneBindings = boneBindings,
 	}
 end
 
@@ -520,9 +654,50 @@ local function unregisterNPC(model: Model)
 	table.clear(entry.connections)
 end
 
+local function rebuildSubModel(entry: TrackedNPC, subModel: Model): boolean
+	for i = #entry.subRigs, 1, -1 do
+		if entry.subRigs[i].model == subModel then
+			table.remove(entry.subRigs, i)
+		end
+	end
+	local rig = buildSubRig(entry.root, subModel)
+	if rig then
+		table.insert(entry.subRigs, rig)
+		return true
+	end
+	return false
+end
+
 local function attachSubModel(entry: TrackedNPC, child: Instance): boolean
 	if not child:IsA("Model") then
 		return false
+	end
+	if not entry.watchedSubModels[child] then
+		entry.watchedSubModels[child] = true
+		local rebuildToken = 0
+		table.insert(entry.connections, child.DescendantAdded:Connect(function(desc: Instance)
+			if
+				desc:IsA("Motor6D")
+				or desc:IsA("AnimationConstraint")
+				or desc:IsA("Bone")
+				or desc:IsA("BasePart")
+			then
+				rebuildToken += 1
+				local myToken = rebuildToken
+				task.delay(0.15, function()
+					if
+						myToken ~= rebuildToken
+						or tracked[entry.model] ~= entry
+						or not child.Parent
+						or not entry.root.Parent
+					then
+						return
+					end
+					rebuildSubModel(entry, child)
+					attachVisuals(entry)
+				end)
+			end
+		end))
 	end
 	for _, existing in ipairs(entry.subRigs) do
 		if existing.model == child then
@@ -583,6 +758,7 @@ local function registerNPC(model: Model)
 		lastSurvivorHealth = if typeof(model:GetAttribute("SurvivorHealth")) == "number" then model:GetAttribute("SurvivorHealth") :: number else nil,
 		lastMimicState = if typeof(initialMimicState) == "string" then initialMimicState else nil,
 		subRigs = {},
+		watchedSubModels = {},
 		grayboxRig = buildGrayboxRig(model, root),
 		visuals = nil,
 		connections = {},
@@ -863,6 +1039,18 @@ type PoseSet = {
 	joints: { [JointRole]: CFrame },
 }
 
+local function hasArticulatedLimbs(entry: TrackedNPC): boolean
+	if entry.grayboxRig and #entry.grayboxRig.limbs > 0 then
+		return true
+	end
+	for _, rig in ipairs(entry.subRigs) do
+		if #rig.nodes > 0 or #rig.boneBindings > 0 then
+			return true
+		end
+	end
+	return false
+end
+
 local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 	local joints: { [JointRole]: CFrame } = {}
 	local rootOffset = CFrame.identity
@@ -871,6 +1059,9 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 	local swing, bob, sway = AnimationCurves.evalStrideWave(entry.stridePhase)
 	local breath = math.sin(now * 2.1 + entry.seed)
 	local npcType = entry.npcType
+	local articulated = hasArticulatedLimbs(entry)
+	local bodyScale = if articulated then 0.55 else 1.15
+	local strideHop = math.abs(math.sin(entry.stridePhase))
 
 	local attackCoil, attackStrike = 0, 0
 	if entry.attackTimer < ATTACK_DURATION then
@@ -887,23 +1078,40 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 
 	if npcType == "Creature" then
 		local state = entry.model:GetAttribute("EnemyState")
+		local stunned = state == "Stunned"
 		local windup = entry.model:GetAttribute("EnemyWindup") == true
 		local targetWindup = if windup then 1 else 0
 		entry.windupAlpha += (targetWindup - entry.windupAlpha) * AnimationCurves.dampAlpha(9, dt)
 		local wa = entry.windupAlpha
 
 		local tremor = math.sin(now * 38) * math.rad(3.5) * wa
-		local crouchDrop = -0.55 * wa
-		rootOffset = CFrame.new(0, crouchDrop + bob * 0.14 * moveAlpha, 0.25 * attackCoil - 1.15 * attackStrike)
+		local crouchDrop = -0.62 * wa
+		local isChasing = state == "Chase" or state == "Attack"
+		local chasePitch = math.rad((if isChasing then -13 else -6) * moveAlpha * bodyScale)
+		local strideRoll = sway * math.rad(9) * moveAlpha * bodyScale
+		local strideYaw = swing * math.rad(6) * moveAlpha * bodyScale
+		local windupPitch = math.rad(-14 * wa) * bodyScale
+		local lungePitch = math.rad(14 * attackCoil - 24 * attackStrike) * bodyScale
+		local lungeYaw = math.rad(12 * attackStrike) * bodyScale
+		local hopY = (bob * 0.16 + strideHop * 0.22) * moveAlpha
+
+		if stunned then
+			local shudder = math.sin(now * 36 + entry.seed) * math.rad(9)
+			local shudder2 = math.cos(now * 31 + entry.seed) * math.rad(7)
+			rootOffset = CFrame.new(shudder * 0.22, -0.18, 0) * CFrame.Angles(math.rad(10) + shudder * 0.5, shudder2, shudder * 0.8)
+		else
+			rootOffset = CFrame.new(0, crouchDrop + hopY, 0.25 * attackCoil - 1.2 * attackStrike)
+				* CFrame.Angles(chasePitch + windupPitch + lungePitch, strideYaw + lungeYaw + tremor * bodyScale, strideRoll + tremor * 0.8)
+		end
 
 		local eyeLockActive = state == "Investigate" or state == "Chase"
-		local headPitch, headYaw = updateHeadEyeLock(entry, eyeLockActive, dt)
+		local headPitch, headYaw = updateHeadEyeLock(entry, eyeLockActive and not stunned, dt)
 
 		local waistPitch = math.rad(-18 - 10 * wa + 12 * attackCoil - 22 * attackStrike + breath * 2.2)
 		joints.Waist = CFrame.Angles(waistPitch, sway * math.rad(8) * moveAlpha + tremor, sway * math.rad(5) * moveAlpha)
 		joints.Neck = CFrame.Angles(math.rad(14 + 14 * wa - 8 * attackCoil + 10 * attackStrike) + headPitch, -sway * math.rad(5) * moveAlpha + headYaw, tremor)
 
-		local armSwing = swing * math.rad(46) * moveAlpha
+		local armSwing = swing * math.rad(56) * moveAlpha
 		local windupArm = math.rad(-32 * wa)
 		local slashPitch = math.rad(-25 * attackCoil + 105 * attackStrike)
 		joints.LeftShoulder = CFrame.Angles(math.rad(22) + armSwing + windupArm + slashPitch, 0, math.rad(-16 - 20 * wa - 24 * attackCoil + 18 * attackStrike))
@@ -914,28 +1122,40 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 		joints.LeftWrist = CFrame.Angles(clawCurl, 0, math.rad(-10 * wa))
 		joints.RightWrist = CFrame.Angles(clawCurl, 0, math.rad(10 * wa))
 
-		local legSwing = swing * math.rad(44) * moveAlpha
-		local legBend = math.max(0, -swing) * math.rad(48) * moveAlpha
-		local oppLegBend = math.max(0, swing) * math.rad(48) * moveAlpha
+		local legSwing = swing * math.rad(56) * moveAlpha
+		local legBend = math.max(0, -swing) * math.rad(56) * moveAlpha
+		local oppLegBend = math.max(0, swing) * math.rad(56) * moveAlpha
 		joints.LeftHip = CFrame.Angles(legSwing + math.rad(24 * wa), 0, 0)
 		joints.RightHip = CFrame.Angles(-legSwing + math.rad(24 * wa), 0, 0)
 		joints.LeftKnee = CFrame.Angles(-legBend - math.rad(36 * wa), 0, 0)
 		joints.RightKnee = CFrame.Angles(-oppLegBend - math.rad(36 * wa), 0, 0)
-		joints.LeftAnkle = CFrame.Angles(-swing * math.rad(20) * moveAlpha, 0, 0)
-		joints.RightAnkle = CFrame.Angles(swing * math.rad(20) * moveAlpha, 0, 0)
+		joints.LeftAnkle = CFrame.Angles(-swing * math.rad(22) * moveAlpha, 0, 0)
+		joints.RightAnkle = CFrame.Angles(swing * math.rad(22) * moveAlpha, 0, 0)
 	elseif npcType == "Machine" then
 		local state = entry.model:GetAttribute("EnemyState")
-		local stomp = math.abs(math.sin(entry.stridePhase)) * 0.10 * moveAlpha
-		rootOffset = CFrame.new(0, -stomp, -1.10 * attackStrike)
+		local stunned = state == "Stunned"
+		local stomp = strideHop * 0.16 * moveAlpha
+		local isChasing = state == "Chase" or state == "Attack"
+		local chasePitch = math.rad((if isChasing then -8 else -3) * moveAlpha * bodyScale)
+		local strideRoll = sway * math.rad(7) * moveAlpha * bodyScale
+		local strideYaw = swing * math.rad(4) * moveAlpha * bodyScale
+		local lungePitch = math.rad(8 * attackCoil - 16 * attackStrike) * bodyScale
+		if stunned then
+			local shudder = math.sin(now * 32 + entry.seed) * math.rad(7)
+			rootOffset = CFrame.new(shudder * 0.18, -0.14, 0) * CFrame.Angles(math.rad(6), shudder * 0.7, shudder)
+		else
+			rootOffset = CFrame.new(0, -stomp, 0.15 * attackCoil - 1.15 * attackStrike)
+				* CFrame.Angles(chasePitch + lungePitch, strideYaw, strideRoll)
+		end
 
 		local eyeLockActive = state == "Investigate" or state == "Chase"
-		local headPitch, headYaw = updateHeadEyeLock(entry, eyeLockActive, dt)
+		local headPitch, headYaw = updateHeadEyeLock(entry, eyeLockActive and not stunned, dt)
 
 		joints.Waist = CFrame.Angles(math.rad(-4 - 16 * attackStrike), sway * math.rad(4) * moveAlpha, sway * math.rad(5) * moveAlpha)
 		local radarYaw = if state == "Patrol" then math.sin(now * 1.4 + entry.seed) * math.rad(38) else headYaw
 		joints.Neck = CFrame.Angles(math.rad(4 * attackStrike) + headPitch, radarYaw, 0)
 
-		local armDrive = swing * math.rad(26) * moveAlpha
+		local armDrive = swing * math.rad(36) * moveAlpha
 		local strikeArm = math.rad(78 * attackStrike)
 		joints.LeftShoulder = CFrame.Angles(armDrive + strikeArm, 0, math.rad(-8))
 		joints.RightShoulder = CFrame.Angles(-armDrive + strikeArm, 0, math.rad(8))
@@ -944,13 +1164,13 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 		joints.LeftWrist = CFrame.Angles(math.rad(12 + 24 * attackStrike), 0, 0)
 		joints.RightWrist = CFrame.Angles(math.rad(12 + 24 * attackStrike), 0, 0)
 
-		local legSwing = swing * math.rad(34) * moveAlpha
+		local legSwing = swing * math.rad(40) * moveAlpha
 		joints.LeftHip = CFrame.Angles(legSwing, 0, 0)
 		joints.RightHip = CFrame.Angles(-legSwing, 0, 0)
-		joints.LeftKnee = CFrame.Angles(-math.max(0, -swing) * math.rad(36) * moveAlpha, 0, 0)
-		joints.RightKnee = CFrame.Angles(-math.max(0, swing) * math.rad(36) * moveAlpha, 0, 0)
-		joints.LeftAnkle = CFrame.Angles(-swing * math.rad(16) * moveAlpha, 0, 0)
-		joints.RightAnkle = CFrame.Angles(swing * math.rad(16) * moveAlpha, 0, 0)
+		joints.LeftKnee = CFrame.Angles(-math.max(0, -swing) * math.rad(42) * moveAlpha, 0, 0)
+		joints.RightKnee = CFrame.Angles(-math.max(0, swing) * math.rad(42) * moveAlpha, 0, 0)
+		joints.LeftAnkle = CFrame.Angles(-swing * math.rad(18) * moveAlpha, 0, 0)
+		joints.RightAnkle = CFrame.Angles(swing * math.rad(18) * moveAlpha, 0, 0)
 	elseif npcType == "Mimic" then
 		local state = entry.model:GetAttribute("MimicState")
 		local disguised = state == "Disguise" or state == "Suspicious"
@@ -976,7 +1196,7 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 			local amp = if reducedFlash then 3 else 11
 			local shudder = math.sin(now * freq + entry.seed) * math.rad(amp)
 			local shudder2 = math.cos(now * (freq * 0.87) + entry.seed) * math.rad(amp * 0.7)
-			rootOffset = CFrame.new(shudder * 0.25, -0.18, 0)
+			rootOffset = CFrame.new(shudder * 0.25, -0.18, 0) * CFrame.Angles(shudder * 0.4, shudder2 * 0.7, shudder * 0.6)
 			joints.Waist = CFrame.Angles(math.rad(10) + shudder * 0.6, shudder2, shudder * 0.5)
 			joints.Neck = CFrame.Angles(math.rad(-12) - shudder * 0.8, -shudder2, shudder)
 			joints.LeftShoulder = CFrame.Angles(math.rad(42) + shudder, 0, math.rad(-26))
@@ -1009,7 +1229,15 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 			local leftSlash = 1 - rightSlash
 			local slashTwist = (rightSlash - leftSlash) * math.rad(-26 * attackStrike + 14 * attackCoil)
 
-			rootOffset = CFrame.new(0, bob * 0.12 * moveAlpha, 0.18 * attackCoil - 0.85 * attackStrike)
+			local isChasing = state == "Chase" or state == "Attack"
+			local chasePitch = math.rad((if isChasing then -14 else (if disguised then -2 else -7)) * moveAlpha * bodyScale)
+			local strideRoll = sway * math.rad(9.5) * moveAlpha * bodyScale
+			local strideYaw = swing * math.rad(7) * moveAlpha * bodyScale
+			local lungePitch = math.rad(12 * attackCoil - 22 * attackStrike) * bodyScale
+			local hopY = (bob * 0.14 + strideHop * 0.2) * moveAlpha
+
+			rootOffset = CFrame.new(0, hopY, 0.2 * attackCoil - 0.95 * attackStrike)
+				* CFrame.Angles(chasePitch + lungePitch + revealPitch * 0.4, strideYaw + slashTwist * 0.35 + twitchYaw * bodyScale, strideRoll + twitchRoll * bodyScale)
 			joints.Waist = CFrame.Angles(
 				math.rad(hunch + breath * 1.6 - 16 * attackStrike) + revealPitch,
 				sway * math.rad(7) * moveAlpha + slashTwist,
@@ -1017,7 +1245,7 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 			)
 			joints.Neck = CFrame.Angles(math.rad((if disguised then 2 else 12) + 8 * attackStrike) + headPitch, twitchYaw - slashTwist * 0.5 + headYaw, twitchRoll)
 
-			local armSwing = swing * math.rad(42) * moveAlpha
+			local armSwing = swing * math.rad(58) * moveAlpha
 			joints.LeftShoulder = CFrame.Angles(
 				armSwing + math.rad(leftSlash * (-28 * attackCoil + 102 * attackStrike)) + revealArm,
 				0,
@@ -1034,13 +1262,13 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 			joints.LeftWrist = CFrame.Angles(math.rad(baseCurl + 36 * leftSlash * attackStrike), 0, 0)
 			joints.RightWrist = CFrame.Angles(math.rad(baseCurl + 36 * rightSlash * attackStrike), 0, 0)
 
-			local legSwing = swing * math.rad(42) * moveAlpha
+			local legSwing = swing * math.rad(58) * moveAlpha
 			joints.LeftHip = CFrame.Angles(legSwing, 0, 0)
 			joints.RightHip = CFrame.Angles(-legSwing, 0, 0)
-			joints.LeftKnee = CFrame.Angles(-math.max(0, -swing) * math.rad(44) * moveAlpha, 0, 0)
-			joints.RightKnee = CFrame.Angles(-math.max(0, swing) * math.rad(44) * moveAlpha, 0, 0)
-			joints.LeftAnkle = CFrame.Angles(-swing * math.rad(20) * moveAlpha, 0, 0)
-			joints.RightAnkle = CFrame.Angles(swing * math.rad(20) * moveAlpha, 0, 0)
+			joints.LeftKnee = CFrame.Angles(-math.max(0, -swing) * math.rad(52) * moveAlpha, 0, 0)
+			joints.RightKnee = CFrame.Angles(-math.max(0, swing) * math.rad(52) * moveAlpha, 0, 0)
+			joints.LeftAnkle = CFrame.Angles(-swing * math.rad(22) * moveAlpha, 0, 0)
+			joints.RightAnkle = CFrame.Angles(swing * math.rad(22) * moveAlpha, 0, 0)
 		end
 	elseif npcType == "Student" then
 		local state = entry.model:GetAttribute("StudentState")
@@ -1100,10 +1328,12 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 		end
 	end
 
-	if isHostileType(npcType) and hpRatio < 0.4 and hpRatio > 0 and entry.defeatAlpha <= 0.01 then
-		local limpAlpha = AnimationCurves.clamp01((0.4 - hpRatio) / 0.4)
-		local limpDip = math.max(0, math.sin(entry.stridePhase)) * 0.16 * limpAlpha * moveAlpha
-		rootOffset = rootOffset * CFrame.new(0, -limpDip, 0)
+	if isHostileType(npcType) and hpRatio < 0.5 and hpRatio > 0 and entry.defeatAlpha <= 0.01 then
+		local limpAlpha = AnimationCurves.clamp01((0.5 - hpRatio) / 0.5)
+		local limpDip = math.max(0, math.sin(entry.stridePhase)) * 0.18 * limpAlpha * moveAlpha
+		rootOffset = rootOffset
+			* CFrame.new(0, -limpDip, 0)
+			* CFrame.Angles(math.rad(-5 * limpAlpha), 0, math.rad(8 * limpAlpha * math.sin(entry.stridePhase)))
 		joints.Waist = (joints.Waist or CFrame.identity) * CFrame.Angles(math.rad(-10 * limpAlpha), 0, math.rad(6 * limpAlpha * math.sin(entry.stridePhase)))
 		joints.LeftHip = (joints.LeftHip or CFrame.identity) * CFrame.Angles(math.rad(8 * limpAlpha), 0, 0)
 		joints.LeftKnee = (joints.LeftKnee or CFrame.identity) * CFrame.Angles(math.rad(-14 * limpAlpha), 0, 0)
@@ -1153,24 +1383,10 @@ local function applySubRigPose(rig: SubRig, animatedRootCF: CFrame, pose: PoseSe
 		end
 	end
 
-	if next(rig.bones) ~= nil then
-		local function setBone(name: string, role: JointRole)
-			local bone = rig.bones[name]
-			if bone and bone.Parent then
-				bone.Transform = pose.joints[role] or CFrame.identity
-			end
+	for _, binding in ipairs(rig.boneBindings) do
+		if binding.bone.Parent then
+			binding.bone.Transform = pose.joints[binding.role] or CFrame.identity
 		end
-		setBone("pelvis", "Waist")
-		setBone("spine", "Waist")
-		setBone("head", "Neck")
-		setBone("arm_l", "LeftShoulder")
-		setBone("arm_r", "RightShoulder")
-		setBone("lowerarm_l", "LeftElbow")
-		setBone("lowerarm_r", "RightElbow")
-		setBone("upperleg.l", "LeftHip")
-		setBone("upperleg.r", "RightHip")
-		setBone("lowerleg.l", "LeftKnee")
-		setBone("lowerleg.r", "RightKnee")
 	end
 end
 

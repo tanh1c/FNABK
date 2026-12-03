@@ -488,7 +488,7 @@ local controlsOverlay = Instance.new("Frame")
 controlsOverlay.Name = "ControlsOverlay"
 controlsOverlay.AnchorPoint = Vector2.new(0.5, 0.5)
 controlsOverlay.Position = UDim2.fromScale(0.5, 0.5)
-controlsOverlay.Size = UDim2.fromOffset(520, 496)
+controlsOverlay.Size = UDim2.fromOffset(520, 534)
 controlsOverlay.ZIndex = 20
 controlsOverlay.Visible = false
 UITheme.stylePanel(controlsOverlay, UITheme.Colors.Surface, 12)
@@ -523,6 +523,7 @@ local KEYBIND_ROWS: { { string } } = {
 	{ "H", "Use Medkit" },
 	{ "Tab / B", "Inventory" },
 	{ "M", "Campus Map" },
+	{ "N", "Toggle Minimap" },
 	{ "E", "Interact / Revive" },
 	{ "F", "UV Device" },
 	{ "Q", "Scanner" },

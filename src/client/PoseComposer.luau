@@ -37,6 +37,7 @@ export type CharacterContext = {
 	localVelocity: Vector3,
 	yawRate: number,
 	grounded: boolean,
+	hasActiveAnimTracks: boolean,
 	dt: number,
 	now: number,
 }
@@ -301,9 +302,11 @@ local function computeCharacterContext(state: CharacterState, dt: number, now: n
 		state.rootPart = rootPart
 	end
 
-	if state.animator == nil then
+	if state.animator == nil or state.animator.Parent == nil then
 		state.animator = humanoid:FindFirstChildOfClass("Animator")
 	end
+
+	local hasActiveAnimTracks = state.animator ~= nil and #state.animator:GetPlayingAnimationTracks() > 0
 
 	local localVelocity = Vector3.zero
 	local horizontalSpeed = 0
@@ -342,6 +345,7 @@ local function computeCharacterContext(state: CharacterState, dt: number, now: n
 		localVelocity = localVelocity,
 		yawRate = state.yawRate,
 		grounded = humanoid.FloorMaterial ~= Enum.Material.Air,
+		hasActiveAnimTracks = hasActiveAnimTracks,
 		dt = dt,
 		now = now,
 	}
@@ -356,7 +360,16 @@ local function stepCharacter(state: CharacterState, dt: number, now: number)
 		return
 	end
 
-	if state.jointCount < state.expectedJointCount and now - state.lastRescanAt >= 0.5 then
+	local prunedAny = false
+	for name, joint in pairs(state.joints) do
+		if joint.Parent == nil then
+			state.joints[name] = nil
+			state.jointCount = math.max(0, state.jointCount - 1)
+			prunedAny = true
+		end
+	end
+
+	if prunedAny or (state.jointCount < state.expectedJointCount and now - state.lastRescanAt >= 0.25) then
 		state.lastRescanAt = now
 		scanJoints(state)
 	end

@@ -89,7 +89,7 @@ local function equippedBaton(): boolean
 	return isHoldingBaton(player, character)
 end
 
-local function triggerStateSwing(targetPlayer: Player, isLocal: boolean)
+local function triggerStateSwing(targetPlayer: Player, isLocal: boolean, forcedComboStep: number?)
 	local state = getOrCreateState(targetPlayer)
 	local now = os.clock()
 
@@ -102,7 +102,9 @@ local function triggerStateSwing(targetPlayer: Player, isLocal: boolean)
 		state.crossfadeRemaining = 0
 	end
 
-	if now - state.lastSwingAt > COMBO_RESET_SECONDS then
+	if typeof(forcedComboStep) == "number" and forcedComboStep >= 1 and forcedComboStep <= 3 then
+		state.comboStep = math.floor(forcedComboStep)
+	elseif now - state.lastSwingAt > COMBO_RESET_SECONDS then
 		state.comboStep = 1
 	else
 		state.comboStep = (state.comboStep % 3) + 1
@@ -500,6 +502,8 @@ if not config.enablePrivateCustomAnimations then
 				local progress = state.swingElapsed / SWING_DURATION
 				if not state.strikeEmitted and progress >= 0.18 then
 					state.strikeEmitted = true
+					ctx.player:SetAttribute("FNABKClientSwingCombo", state.comboStep)
+					ctx.player:SetAttribute("FNABKClientSwingStrikeSeq", state.swingSeq)
 					if ctx.player == player then
 						player:SetAttribute("FNABKSwingStrikeSeq", state.swingSeq)
 					end
@@ -654,29 +658,51 @@ if not config.enablePrivateCustomAnimations then
 		playerStates[removed] = nil
 	end)
 
+	local function bindBatonSwing(remote: Instance)
+		if not remote:IsA("RemoteEvent") then
+			return
+		end
+		remote.OnClientEvent:Connect(function(attacker: unknown, comboStep: unknown)
+			if typeof(attacker) ~= "Instance" or not attacker:IsA("Player") or attacker == player then
+				return
+			end
+			local forcedStep = if typeof(comboStep) == "number" then comboStep else nil
+			triggerStateSwing(attacker, false, forcedStep)
+		end)
+	end
+
 	local function bindCombatVfx(remote: Instance)
 		if not remote:IsA("RemoteEvent") then
 			return
 		end
-		remote.OnClientEvent:Connect(function(attacker: unknown, _hitPos: unknown, isDefeated: unknown)
+		remote.OnClientEvent:Connect(function(attacker: unknown, _hitPos: unknown, isDefeated: unknown, _target: unknown, comboStep: unknown)
 			if typeof(attacker) ~= "Instance" or not attacker:IsA("Player") or attacker == player then
 				return
 			end
-			triggerStateSwing(attacker, false)
-			local state = playerStates[attacker]
-			if state then
-				state.hitstopUntil = os.clock() + (if isDefeated == true then HITSTOP_DEFEATED else HITSTOP_HIT)
+			local state = getOrCreateState(attacker)
+			local now = os.clock()
+			if now - state.lastSwingAt > 0.25 then
+				local forcedStep = if typeof(comboStep) == "number" then comboStep else nil
+				triggerStateSwing(attacker, false, forcedStep)
 			end
+			state.hitstopUntil = now + (if isDefeated == true then HITSTOP_DEFEATED else HITSTOP_HIT)
 		end)
 	end
 
 	local existingCombatVfx = remotes:FindFirstChild("CombatVFX")
 	if existingCombatVfx then
 		bindCombatVfx(existingCombatVfx)
-	else
+	end
+	local existingBatonSwing = remotes:FindFirstChild("BatonSwing")
+	if existingBatonSwing then
+		bindBatonSwing(existingBatonSwing)
+	end
+	if not existingCombatVfx or not existingBatonSwing then
 		remotes.ChildAdded:Connect(function(child)
 			if child.Name == "CombatVFX" then
 				bindCombatVfx(child)
+			elseif child.Name == "BatonSwing" then
+				bindBatonSwing(child)
 			end
 		end)
 	end

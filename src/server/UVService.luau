@@ -196,6 +196,7 @@ function UVService.Start(map: Folder, mimic: Model, config: UVConfig)
 	local remotes = getOrCreateFolder(ReplicatedStorage, REMOTE_FOLDER_NAME)
 	local uvRequest = makeRemote(remotes, "UVRequest")
 	local uvFeedback = makeRemote(remotes, "UVFeedback")
+	local actionVfx = makeRemote(remotes, "PlayerActionVFX")
 	local lastRemoteAt: { [Player]: number } = {}
 	local nextUVAt: { [Player]: number } = {}
 
@@ -267,6 +268,7 @@ function UVService.Start(map: Folder, mimic: Model, config: UVConfig)
 		end
 
 		if not targetModel then
+			actionVfx:FireAllClients(player, "UV", nil)
 			respond(player, "UVMiss")
 			return
 		end
@@ -283,20 +285,24 @@ function UVService.Start(map: Folder, mimic: Model, config: UVConfig)
 		end
 		local distance = (targetRoot.Position - playerRoot.Position).Magnitude
 		if distance > config.uvRangeStuds then
+			actionVfx:FireAllClients(player, "UV", targetRoot.Position)
 			respond(player, "UVOutOfRange")
 			return
 		end
 		if not isFacing(playerRoot, targetRoot) then
+			actionVfx:FireAllClients(player, "UV", targetRoot.Position)
 			respond(player, "UVMiss", "Not facing target")
 			return
 		end
 		if not hasLineOfSight(character, playerRoot, target) then
+			actionVfx:FireAllClients(player, "UV", targetRoot.Position)
 			respond(player, "UVBlocked")
 			return
 		end
 
 		local stunnedUntil = target:GetAttribute("MimicStunnedUntil")
 		if target:GetAttribute("MimicState") == "Stunned" and typeof(stunnedUntil) == "number" and stunnedUntil > now then
+			actionVfx:FireAllClients(player, "UV", targetRoot.Position)
 			respond(player, "UVAlreadyStunned", string.format("%.1fs left", stunnedUntil - now))
 			return
 		end
@@ -308,6 +314,7 @@ function UVService.Start(map: Folder, mimic: Model, config: UVConfig)
 		target:SetAttribute("MimicLastKnownPosition", playerRoot.Position)
 		target:SetAttribute("MimicStunnedUntil", thisStunEndsAt)
 		target:SetAttribute("MimicState", "Stunned")
+		actionVfx:FireAllClients(player, "UV", targetRoot.Position)
 		respond(player, "UVStunned", string.format("%.1fs", config.uvStunSeconds))
 		print(string.format("[FNABK][UV] %s -> Stunned for %.1fs by %s", target.Name, config.uvStunSeconds, player.Name))
 

@@ -45,6 +45,11 @@ local function activeCharacter(player: Player): (Model?, Humanoid?, BasePart?)
 end
 
 local function makeRemote(parent: Instance, name: string): RemoteEvent
+	local existing = parent:FindFirstChild(name)
+	if existing then
+		assert(existing:IsA("RemoteEvent"), name .. " must be a RemoteEvent")
+		return existing
+	end
 	local remote = Instance.new("RemoteEvent")
 	remote.Name = name
 	remote.Parent = parent
@@ -72,6 +77,7 @@ function MedkitService.Start(
 	local shareFeedback = makeRemote(remotes, "ShareFeedback")
 	local gunRequest = makeRemote(remotes, "PistolRequest")
 	local storageRemote = makeRemote(remotes, "BaseStorage")
+	local actionVfx = makeRemote(remotes, "PlayerActionVFX")
 
 	local inventories: { [Player]: Inventory.Slots } = {}
 	local needs: { [Player]: Needs.State } = {}
@@ -81,6 +87,7 @@ function MedkitService.Start(
 	local lastShare: { [Player]: number } = {}
 	local lastMedkit: { [Player]: number } = setmetatable({}, { __mode = "k" }) :: any
 	local bandaging: { [Player]: { id: string } } = {}
+	local healSeq: { [Player]: number } = {}
 	local repairHoldMaps: { { [Player]: number } } = {}
 	local revisions: { [Player]: number } = {}
 	local bags: { [BasePart]: { owner: number, items: Inventory.Slots, weapons: { [string]: FirearmService.FirearmEntry } } } = {}
@@ -128,6 +135,7 @@ function MedkitService.Start(
 	local function cancelBoxReload(player: Player, item: Inventory.Item)
 		if bandaging[player] and bandaging[player].id == item.id then
 			bandaging[player] = nil
+			player:SetAttribute("FNABKBandaging", false)
 		end
 		firearmService.cancelBoxReload(player, item.id)
 	end
@@ -169,6 +177,7 @@ function MedkitService.Start(
 
 	local function dropBag(player: Player, position: Vector3)
 		bandaging[player] = nil
+		player:SetAttribute("FNABKBandaging", false)
 		local slots = inventories[player]
 		local weapons = firearmService.firearms[player]
 		if not slots or not weapons or (#slots == 0 and not next(weapons)) then
@@ -292,6 +301,8 @@ function MedkitService.Start(
 	Players.PlayerAdded:Connect(register)
 	Players.PlayerRemoving:Connect(function(player)
 		bandaging[player] = nil
+		healSeq[player] = nil
+		player:SetAttribute("FNABKBandaging", false)
 		for _, holds in ipairs(repairHoldMaps) do
 			holds[player] = nil
 		end
@@ -607,12 +618,14 @@ function MedkitService.Start(
 					interrupted = true
 					if bandaging[player] == use then
 						bandaging[player] = nil
+						player:SetAttribute("FNABKBandaging", false)
 					end
 					connection:Disconnect()
 					shareFeedback:FireClient(player, "Bandage interrupted")
 				end
 				previousHealth = value
 			end)
+			player:SetAttribute("FNABKBandaging", true)
 			shareFeedback:FireClient(player, "Using bandage (3 seconds)")
 			task.delay(3, function()
 				if connection.Connected then
@@ -622,6 +635,9 @@ function MedkitService.Start(
 					return
 				end
 				bandaging[player] = nil
+				if player.Parent then
+					player:SetAttribute("FNABKBandaging", false)
+				end
 				local _, current = activeCharacter(player)
 				if interrupted or roundStatus.Value ~= "Running" or current ~= humanoid or inventories[player] ~= slots or humanoid.Health >= humanoid.MaxHealth then
 					return
@@ -632,6 +648,7 @@ function MedkitService.Start(
 							Inventory.remove(slots, itemSlot, index)
 							humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + 15)
 							refresh(player)
+							actionVfx:FireAllClients(player, "Bandage", nil)
 							shareFeedback:FireClient(player, "Bandage applied")
 							return
 						end
@@ -747,6 +764,10 @@ function MedkitService.Start(
 			Inventory.removeFirst(inventories[player], "Medkit")
 			refresh(player)
 			humanoid.Health = math.min(humanoid.MaxHealth, before + config.medkitHealAmount)
+			local seq = (healSeq[player] or 0) + 1
+			healSeq[player] = seq
+			player:SetAttribute("FNABKHealSeq", seq)
+			actionVfx:FireAllClients(player, "Medkit", nil)
 			feedback:FireClient(player, "MedkitUsed", string.format("+%d HP", math.floor(humanoid.Health - before + 0.5)))
 		end
 	end)

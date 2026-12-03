@@ -87,7 +87,15 @@ function AssetSanitizerRules.classifyAssetId(rawId: string, instanceClass: strin
 		string.find(lower, HTTP_PREFIX, 1, true) ~= nil
 		or string.find(lower, HTTPS_PREFIX, 1, true) ~= nil
 	then
-		return true, "legacy_http_url"
+		local numericId = AssetSanitizerRules.extractNumericId(trimmed)
+		if numericId == nil then
+			return true, "legacy_http_url"
+		end
+		local blockedReason = AssetSanitizerRules.BLOCKED_NUMERIC_IDS[numericId]
+		if blockedReason ~= nil then
+			return true, blockedReason
+		end
+		return false, nil
 	end
 
 	local numericId = AssetSanitizerRules.extractNumericId(trimmed)

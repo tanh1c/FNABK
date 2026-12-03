@@ -103,14 +103,35 @@ RunService.Heartbeat:Connect(function(dt: number)
 	updateBeacon(craft:FindFirstChild("BeaconWhite"), whiteLit)
 end)
 
--- 2. UV beam & Scanner pulse VFX
-local function getLocalRoot(): BasePart?
-	local character = localPlayer.Character
+-- 2. UV beam & Scanner pulse VFX (multiplayer-capable)
+local ACTION_VFX_DEDUPE_SEC = 0.15
+local lastActionVfxAt: { [string]: number } = {}
+
+local function markActionVfx(actor: Player, category: string)
+	lastActionVfxAt[tostring(actor.UserId) .. ":" .. category] = os.clock()
+end
+
+local function shouldEmitActionVfx(actor: Player, category: string): boolean
+	local key = tostring(actor.UserId) .. ":" .. category
+	local now = os.clock()
+	local prev = lastActionVfxAt[key]
+	if prev and (now - prev) < ACTION_VFX_DEDUPE_SEC then
+		return false
+	end
+	lastActionVfxAt[key] = now
+	return true
+end
+
+local function getCharacterRoot(character: Model?): BasePart?
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	if root and root:IsA("BasePart") then
 		return root
 	end
 	return nil
+end
+
+local function getLocalRoot(): BasePart?
+	return getCharacterRoot(localPlayer.Character)
 end
 
 local function createVfxPart(name: string, color: Color3, transparency: number): Part
@@ -128,8 +149,7 @@ local function createVfxPart(name: string, color: Color3, transparency: number):
 	return part
 end
 
-local function resolveEquippedToolMuzzle(toolName: string): CFrame?
-	local character = localPlayer.Character
+local function resolveEquippedToolMuzzle(character: Model?, toolName: string): CFrame?
 	if not character then
 		return nil
 	end
@@ -148,14 +168,17 @@ local function resolveEquippedToolMuzzle(toolName: string): CFrame?
 	return nil
 end
 
-local function spawnUVCone()
+local function spawnUVCone(character: Model?, targetPos: Vector3?)
 	if isReducedFlash() then
 		return
 	end
-	local root = getLocalRoot()
-	local originCF = resolveEquippedToolMuzzle("UV Device") or (if root then root.CFrame else nil)
+	local root = getCharacterRoot(character)
+	local originCF = resolveEquippedToolMuzzle(character, "UV Device") or (if root then root.CFrame else nil)
 	if not originCF then
 		return
+	end
+	if targetPos and (targetPos - originCF.Position).Magnitude > 0.25 then
+		originCF = CFrame.lookAt(originCF.Position, targetPos)
 	end
 
 	local beam = createVfxPart("FNABKUVConeVFX", Color3.fromRGB(165, 95, 255), 0.52)
@@ -216,12 +239,12 @@ local function spawnSingleScannerRing(originCF: CFrame, color: Color3, isMuzzle:
 	Debris:AddItem(ring, VFX_LIFETIME)
 end
 
-local function spawnScannerRing(color: Color3)
+local function spawnScannerRing(character: Model?, color: Color3)
 	if isReducedFlash() then
 		return
 	end
-	local muzzleCF = resolveEquippedToolMuzzle("Scanner")
-	local root = getLocalRoot()
+	local muzzleCF = resolveEquippedToolMuzzle(character, "Scanner")
+	local root = getCharacterRoot(character)
 	local originCF = muzzleCF or (if root then root.CFrame else nil)
 	if not originCF then
 		return
@@ -233,11 +256,11 @@ local function spawnScannerRing(color: Color3)
 			spawnSingleScannerRing(originCF, color, muzzleCF ~= nil)
 		else
 			task.delay(delaySec, function()
-				if isReducedFlash() then
+				if isReducedFlash() or not character or not character.Parent then
 					return
 				end
-				local currentMuzzle = resolveEquippedToolMuzzle("Scanner")
-				local currentRoot = getLocalRoot()
+				local currentMuzzle = resolveEquippedToolMuzzle(character, "Scanner")
+				local currentRoot = getCharacterRoot(character)
 				local currentCF = currentMuzzle or (if currentRoot then currentRoot.CFrame else nil)
 				if currentCF then
 					spawnSingleScannerRing(currentCF, color, currentMuzzle ~= nil)
@@ -370,25 +393,36 @@ local function spawnBallisticBurst(origin: Vector3, count: number, color: Color3
 	end
 end
 
+local function spawnUVBoltArcs(character: Model?, targetPos: Vector3?)
+	local root = getCharacterRoot(character)
+	local originCF = resolveEquippedToolMuzzle(character, "UV Device") or (if root then root.CFrame else nil)
+	if not originCF then
+		return
+	end
+	if targetPos and (targetPos - originCF.Position).Magnitude > 0.25 then
+		originCF = CFrame.lookAt(originCF.Position, targetPos)
+	end
+	for i = 1, 3 do
+		local endPos = (originCF * CFrame.new((i - 2) * 2.2, rng:NextNumber(-0.5, 1.0), -9.5)).Position
+		spawnLightningBolt(originCF.Position, endPos, Color3.fromRGB(180, 115, 255), 5, 0.16)
+	end
+end
+
 uvFeedback.OnClientEvent:Connect(function(code: unknown)
 	if code == "UVStunned" then
-		spawnUVCone()
-		local root = getLocalRoot()
-		local originCF = resolveEquippedToolMuzzle("UV Device") or (if root then root.CFrame else nil)
-		if originCF then
-			for i = 1, 3 do
-				local endPos = (originCF * CFrame.new((i - 2) * 2.2, rng:NextNumber(-0.5, 1.0), -9.5)).Position
-				spawnLightningBolt(originCF.Position, endPos, Color3.fromRGB(180, 115, 255), 5, 0.16)
-			end
-		end
+		markActionVfx(localPlayer, "UV")
+		spawnUVCone(localPlayer.Character, nil)
+		spawnUVBoltArcs(localPlayer.Character, nil)
 	end
 end)
 
 scannerFeedback.OnClientEvent:Connect(function(code: unknown)
 	if code == "ScanStarted" or code == "ScanClear" then
-		spawnScannerRing(Color3.fromRGB(70, 210, 235))
+		markActionVfx(localPlayer, "Scanner")
+		spawnScannerRing(localPlayer.Character, Color3.fromRGB(70, 210, 235))
 	elseif code == "ScanAnomaly" then
-		spawnScannerRing(Color3.fromRGB(235, 165, 65))
+		markActionVfx(localPlayer, "Scanner")
+		spawnScannerRing(localPlayer.Character, Color3.fromRGB(235, 165, 65))
 	end
 end)
 
@@ -568,32 +602,67 @@ bindRemote("FirearmVFX", function(shooter: unknown, origin: unknown, endPosition
 	end
 end)
 
--- 4. Electro-Baton dual layered Trail + energy glow + melee clash VFX
+-- 4. Electro-Baton dual layered Trail + energy glow + melee clash VFX (all players)
 local BATON_CORE_TRAIL = "FNABKBatonCoreTrail"
 local BATON_RIBBON_TRAIL = "FNABKBatonRibbonTrail"
 local BATON_CRACKLE_NAME = "FNABKBatonCrackle"
-local ICE_CYAN = Color3.fromRGB(56, 212, 255)
-local SOLAR_GOLD = Color3.fromRGB(255, 202, 85)
-local batonCoreTrail: Trail? = nil
-local batonRibbonTrail: Trail? = nil
-local batonGlowLight: PointLight? = nil
-local batonCrackleEmitter: ParticleEmitter? = nil
-local batonTrailVersion = 0
+local COMBO1_CYAN = Color3.fromRGB(95, 232, 255)
+local COMBO2_ICE_BLUE = Color3.fromRGB(120, 185, 255)
+local SOLAR_GOLD = Color3.fromRGB(255, 205, 75)
 
-local function applyBatonComboColor(combo: number)
-	local accent = if combo == 3 then SOLAR_GOLD else ICE_CYAN
-	local ribbonEnd = if combo == 3 then Color3.fromRGB(255, 145, 45) else Color3.fromRGB(20, 120, 255)
-	if batonCoreTrail and batonCoreTrail.Parent then
-		batonCoreTrail.Color = ColorSequence.new(Color3.new(1, 1, 1), accent)
+type BatonFxRig = {
+	coreTrail: Trail?,
+	ribbonTrail: Trail?,
+	glowLight: PointLight?,
+	crackleEmitter: ParticleEmitter?,
+	trailVersion: number,
+	connections: { RBXScriptConnection },
+}
+
+local batonFxByPlayer: { [Player]: BatonFxRig } = {}
+
+local function getOrCreateBatonRig(player: Player): BatonFxRig
+	local rig = batonFxByPlayer[player]
+	if not rig then
+		rig = {
+			coreTrail = nil,
+			ribbonTrail = nil,
+			glowLight = nil,
+			crackleEmitter = nil,
+			trailVersion = 0,
+			connections = {},
+		}
+		batonFxByPlayer[player] = rig
 	end
-	if batonRibbonTrail and batonRibbonTrail.Parent then
-		batonRibbonTrail.Color = ColorSequence.new(accent, ribbonEnd)
+	return rig
+end
+
+local function getBatonComboColors(combo: number): (Color3, Color3, Color3)
+	if combo == 3 then
+		return SOLAR_GOLD, Color3.fromRGB(255, 145, 45), Color3.fromRGB(255, 245, 200)
+	elseif combo == 2 then
+		return COMBO2_ICE_BLUE, Color3.fromRGB(45, 110, 255), Color3.new(1, 1, 1)
 	end
-	if batonGlowLight and batonGlowLight.Parent then
-		batonGlowLight.Color = accent
+	return COMBO1_CYAN, Color3.fromRGB(20, 130, 255), Color3.new(1, 1, 1)
+end
+
+local function applyBatonComboColor(player: Player, combo: number)
+	local rig = batonFxByPlayer[player]
+	if not rig then
+		return
 	end
-	if batonCrackleEmitter and batonCrackleEmitter.Parent then
-		batonCrackleEmitter.Color = ColorSequence.new(Color3.new(1, 1, 1), accent)
+	local accent, ribbonEnd = getBatonComboColors(combo)
+	if rig.coreTrail and rig.coreTrail.Parent then
+		rig.coreTrail.Color = ColorSequence.new(Color3.new(1, 1, 1), accent)
+	end
+	if rig.ribbonTrail and rig.ribbonTrail.Parent then
+		rig.ribbonTrail.Color = ColorSequence.new(accent, ribbonEnd)
+	end
+	if rig.glowLight and rig.glowLight.Parent then
+		rig.glowLight.Color = accent
+	end
+	if rig.crackleEmitter and rig.crackleEmitter.Parent then
+		rig.crackleEmitter.Color = ColorSequence.new(Color3.new(1, 1, 1), accent)
 	end
 end
 
@@ -613,16 +682,17 @@ local function findOrComputeBatonAttachment(handle: BasePart, preferredName: str
 	return att
 end
 
-local function attachBatonTrail(handle: BasePart)
+local function attachBatonTrail(player: Player, handle: BasePart)
+	local rig = getOrCreateBatonRig(player)
 	local existingCore = handle:FindFirstChild(BATON_CORE_TRAIL)
 	local existingRibbon = handle:FindFirstChild(BATON_RIBBON_TRAIL)
 	local existingLight = handle:FindFirstChild("FNABKBatonGlow")
 	local existingCrackle = handle:FindFirstChild(BATON_CRACKLE_NAME, true)
 	if existingCore and existingCore:IsA("Trail") and existingRibbon and existingRibbon:IsA("Trail") then
-		batonCoreTrail = existingCore
-		batonRibbonTrail = existingRibbon
-		batonGlowLight = if existingLight and existingLight:IsA("PointLight") then existingLight else nil
-		batonCrackleEmitter = if existingCrackle and existingCrackle:IsA("ParticleEmitter") then existingCrackle else nil
+		rig.coreTrail = existingCore
+		rig.ribbonTrail = existingRibbon
+		rig.glowLight = if existingLight and existingLight:IsA("PointLight") then existingLight else nil
+		rig.crackleEmitter = if existingCrackle and existingCrackle:IsA("ParticleEmitter") then existingCrackle else nil
 		return
 	end
 
@@ -639,13 +709,13 @@ local function attachBatonTrail(handle: BasePart)
 	core.LightEmission = 1
 	core.MinLength = 0.04
 	core.Enabled = false
-	core.Color = ColorSequence.new(Color3.new(1, 1, 1), ICE_CYAN)
+	core.Color = ColorSequence.new(Color3.new(1, 1, 1), COMBO1_CYAN)
 	core.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.05),
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	core.Parent = handle
-	batonCoreTrail = core
+	rig.coreTrail = core
 
 	local ribbon = Instance.new("Trail")
 	ribbon.Name = BATON_RIBBON_TRAIL
@@ -655,22 +725,22 @@ local function attachBatonTrail(handle: BasePart)
 	ribbon.LightEmission = 0.9
 	ribbon.MinLength = 0.04
 	ribbon.Enabled = false
-	ribbon.Color = ColorSequence.new(ICE_CYAN, Color3.fromRGB(20, 120, 255))
+	ribbon.Color = ColorSequence.new(COMBO1_CYAN, Color3.fromRGB(20, 130, 255))
 	ribbon.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.25),
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	ribbon.Parent = handle
-	batonRibbonTrail = ribbon
+	rig.ribbonTrail = ribbon
 
 	local glow = Instance.new("PointLight")
 	glow.Name = "FNABKBatonGlow"
-	glow.Color = ICE_CYAN
+	glow.Color = COMBO1_CYAN
 	glow.Brightness = 0.7
 	glow.Range = 6
 	glow.Shadows = false
 	glow.Parent = handle
-	batonGlowLight = glow
+	rig.glowLight = glow
 
 	local crackle = Instance.new("ParticleEmitter")
 	crackle.Name = BATON_CRACKLE_NAME
@@ -679,66 +749,95 @@ local function attachBatonTrail(handle: BasePart)
 	crackle.Speed = NumberRange.new(0.6, 1.8)
 	crackle.SpreadAngle = Vector2.new(180, 180)
 	crackle.LightEmission = 1
-	crackle.Color = ColorSequence.new(Color3.new(1, 1, 1), ICE_CYAN)
+	crackle.Color = ColorSequence.new(Color3.new(1, 1, 1), COMBO1_CYAN)
 	crackle.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.09),
 		NumberSequenceKeypoint.new(1, 0),
 	})
 	crackle.Parent = top
-	batonCrackleEmitter = crackle
+	rig.crackleEmitter = crackle
 end
 
-local function inspectBatonTool(tool: Instance)
+local function inspectBatonTool(player: Player, tool: Instance)
 	if not tool:IsA("Tool") or tool.Name ~= "Baton" then
 		return
 	end
 	local handle = tool:FindFirstChild("Handle")
 	if handle and handle:IsA("BasePart") then
-		attachBatonTrail(handle)
+		attachBatonTrail(player, handle)
 		return
 	end
 	tool.ChildAdded:Connect(function(child: Instance)
 		if child.Name == "Handle" and child:IsA("BasePart") then
-			attachBatonTrail(child)
+			attachBatonTrail(player, child)
 		end
 	end)
 end
 
-local function watchLocalCharacter(character: Model)
-	batonCoreTrail = nil
-	batonRibbonTrail = nil
-	batonGlowLight = nil
-	for _, child in ipairs(character:GetChildren()) do
-		inspectBatonTool(child)
+local function clearPlayerBatonRefs(rig: BatonFxRig)
+	if rig.coreTrail then
+		rig.coreTrail.Enabled = false
 	end
-	character.ChildAdded:Connect(inspectBatonTool)
-	character.ChildRemoved:Connect(function(child: Instance)
+	if rig.ribbonTrail then
+		rig.ribbonTrail.Enabled = false
+	end
+	rig.coreTrail = nil
+	rig.ribbonTrail = nil
+	rig.glowLight = nil
+	rig.crackleEmitter = nil
+end
+
+local function watchPlayerCharacter(player: Player, character: Model)
+	local rig = getOrCreateBatonRig(player)
+	clearPlayerBatonRefs(rig)
+	for _, child in ipairs(character:GetChildren()) do
+		inspectBatonTool(player, child)
+	end
+	table.insert(rig.connections, character.ChildAdded:Connect(function(child: Instance)
+		inspectBatonTool(player, child)
+	end))
+	table.insert(rig.connections, character.ChildRemoved:Connect(function(child: Instance)
 		if child:IsA("Tool") and child.Name == "Baton" then
-			if batonCoreTrail then
-				batonCoreTrail.Enabled = false
-			end
-			if batonRibbonTrail then
-				batonRibbonTrail.Enabled = false
-			end
-			batonCoreTrail = nil
-			batonRibbonTrail = nil
-			batonGlowLight = nil
-			batonCrackleEmitter = nil
+			clearPlayerBatonRefs(rig)
 		end
-	end)
+	end))
 end
 
-if localPlayer.Character then
-	watchLocalCharacter(localPlayer.Character)
+local function watchPlayer(player: Player)
+	local rig = getOrCreateBatonRig(player)
+	if player.Character then
+		watchPlayerCharacter(player, player.Character)
+	end
+	table.insert(rig.connections, player.CharacterAdded:Connect(function(character: Model)
+		watchPlayerCharacter(player, character)
+	end))
 end
-localPlayer.CharacterAdded:Connect(watchLocalCharacter)
 
-local function activateBatonTrail()
-	local core = batonCoreTrail
-	local ribbon = batonRibbonTrail
-	local glow = batonGlowLight
-	batonTrailVersion += 1
-	local version = batonTrailVersion
+for _, player in ipairs(Players:GetPlayers()) do
+	watchPlayer(player)
+end
+Players.PlayerAdded:Connect(watchPlayer)
+Players.PlayerRemoving:Connect(function(player: Player)
+	local rig = batonFxByPlayer[player]
+	if rig then
+		for _, conn in ipairs(rig.connections) do
+			conn:Disconnect()
+		end
+		table.clear(rig.connections)
+		batonFxByPlayer[player] = nil
+	end
+end)
+
+local function activateBatonTrail(player: Player, durationSec: number?)
+	local rig = batonFxByPlayer[player]
+	if not rig then
+		return
+	end
+	local core = rig.coreTrail
+	local ribbon = rig.ribbonTrail
+	local glow = rig.glowLight
+	rig.trailVersion += 1
+	local version = rig.trailVersion
 	if core and core.Parent then
 		core.Enabled = true
 	end
@@ -748,8 +847,8 @@ local function activateBatonTrail()
 	if glow and glow.Parent and not isReducedFlash() then
 		glow.Brightness = 2.2
 	end
-	task.delay(0.28, function()
-		if batonTrailVersion == version then
+	task.delay(durationSec or 0.28, function()
+		if rig.trailVersion == version then
 			if core and core.Parent then
 				core.Enabled = false
 			end
@@ -811,18 +910,13 @@ local function spawnMeleeHitBurst()
 end
 
 -- Dynamically swept 7-segment curved blade arc animated over 0.16s on RenderStepped.
-local function spawnBatonSlashArc(combo: number)
-	if isReducedFlash() then
-		return
-	end
-	local root = getLocalRoot()
-	if not root then
+local function spawnBatonSlashArc(root: BasePart?, character: Model?, combo: number)
+	if isReducedFlash() or not root or not root.Parent then
 		return
 	end
 
 	local isFinisher = combo == 3
-	local coreColor = if isFinisher then Color3.fromRGB(255, 245, 200) else Color3.new(1, 1, 1)
-	local ribbonColor = if isFinisher then SOLAR_GOLD else ICE_CYAN
+	local ribbonColor, _, coreColor = getBatonComboColors(combo)
 	local tilt = if combo == 1
 		then CFrame.Angles(0, 0, math.rad(-34))
 		elseif combo == 2 then CFrame.Angles(0, 0, math.rad(146))
@@ -891,8 +985,8 @@ local function spawnBatonSlashArc(combo: number)
 	if isFinisher then
 		local downParams = RaycastParams.new()
 		downParams.FilterType = Enum.RaycastFilterType.Exclude
-		if localPlayer.Character then
-			downParams.FilterDescendantsInstances = { localPlayer.Character }
+		if character then
+			downParams.FilterDescendantsInstances = { character }
 		end
 		downParams.RespectCanCollide = true
 		local ahead = (root.CFrame * CFrame.new(0, 1, -3.6)).Position
@@ -1023,7 +1117,7 @@ local function spawnImpactShockwave(hitPos: Vector3, isDefeat: boolean, targetMo
 		local sparkCount = if isDefeat then 16 else 10
 		if isCreatureOrMimic then
 			spawnBallisticBurst(hitPos, math.ceil(sparkCount * 0.5), sparkColor, 18, 34, 42, 0.36, false)
-			spawnBallisticBurst(hitPos, math.floor(sparkCount * 0.5), ICE_CYAN, 18, 34, 42, 0.36, false)
+			spawnBallisticBurst(hitPos, math.floor(sparkCount * 0.5), COMBO1_CYAN, 18, 34, 42, 0.36, false)
 		else
 			spawnBallisticBurst(hitPos, sparkCount, sparkColor, 18, 34, 42, 0.36, false)
 		end
@@ -1066,16 +1160,17 @@ end)
 localPlayer:GetAttributeChangedSignal("FNABKSwingSeq"):Connect(function()
 	local raw = localPlayer:GetAttribute("FNABKSwingCombo")
 	local combo = if typeof(raw) == "number" then raw else 1
-	applyBatonComboColor(combo)
-	batonTrailVersion += 1
-	local version = batonTrailVersion
-	local glow = batonGlowLight
+	applyBatonComboColor(localPlayer, combo)
+	local rig = getOrCreateBatonRig(localPlayer)
+	rig.trailVersion += 1
+	local version = rig.trailVersion
+	local glow = rig.glowLight
 	if glow and glow.Parent and not isReducedFlash() then
 		glow.Brightness = 1.6
 	end
 	task.delay(0.06, function()
-		if batonTrailVersion == version then
-			activateBatonTrail()
+		if rig.trailVersion == version then
+			activateBatonTrail(localPlayer, 0.28)
 		end
 	end)
 end)
@@ -1083,9 +1178,9 @@ end)
 localPlayer:GetAttributeChangedSignal("FNABKSwingStrikeSeq"):Connect(function()
 	local raw = localPlayer:GetAttribute("FNABKSwingCombo")
 	local combo = if typeof(raw) == "number" then raw else 1
-	applyBatonComboColor(combo)
-	activateBatonTrail()
-	spawnBatonSlashArc(combo)
+	applyBatonComboColor(localPlayer, combo)
+	activateBatonTrail(localPlayer, 0.28)
+	spawnBatonSlashArc(getLocalRoot(), localPlayer.Character, combo)
 end)
 
 UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
@@ -1096,9 +1191,25 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		local character = localPlayer.Character
 		local baton = character and character:FindFirstChild("Baton")
 		if baton and baton:IsA("Tool") then
-			activateBatonTrail()
+			activateBatonTrail(localPlayer, 0.28)
 		end
 	end
+end)
+
+bindRemote("BatonSwing", function(attacker: unknown, comboStep: unknown)
+	if typeof(attacker) ~= "Instance" or not attacker:IsA("Player") or attacker == localPlayer then
+		return
+	end
+	local combo = if typeof(comboStep) == "number" then comboStep else 1
+	applyBatonComboColor(attacker, combo)
+	activateBatonTrail(attacker, 0.26)
+	task.delay(0.07, function()
+		local char = attacker.Character
+		local root = getCharacterRoot(char)
+		if root then
+			spawnBatonSlashArc(root, char, combo)
+		end
+	end)
 end)
 
 bindRemote("CombatVFX", function(_attacker: unknown, hitPos: unknown, isDefeat: unknown, targetModel: unknown)
@@ -1110,16 +1221,16 @@ end)
 
 bindRemote("AttackFeedback", function(code: unknown)
 	if code == "Hit" or code == "Defeated" or code == "Miss" then
-		activateBatonTrail()
+		activateBatonTrail(localPlayer, 0.28)
 	end
 	if code == "Hit" or code == "Defeated" then
 		spawnMeleeHitBurst()
 	end
 end)
 
--- 6. Medkit / Bandage healing motes
-local function spawnHealingMotes()
-	local root = getLocalRoot()
+-- 6. Medkit / Bandage healing motes + Multiplayer PlayerActionVFX
+local function spawnHealingMotes(character: Model?)
+	local root = getCharacterRoot(character)
 	if not root then
 		return
 	end
@@ -1149,13 +1260,44 @@ end
 
 bindRemote("MedkitFeedback", function(code: unknown)
 	if code == "MedkitUsed" then
-		spawnHealingMotes()
+		markActionVfx(localPlayer, "Heal")
+		spawnHealingMotes(localPlayer.Character)
 	end
 end)
 
 bindRemote("ShareFeedback", function(message: unknown)
 	if message == "Bandage applied" then
-		spawnHealingMotes()
+		markActionVfx(localPlayer, "Heal")
+		spawnHealingMotes(localPlayer.Character)
+	end
+end)
+
+bindRemote("PlayerActionVFX", function(actor: unknown, actionKind: unknown, targetPos: unknown)
+	if typeof(actor) ~= "Instance" or not actor:IsA("Player") or type(actionKind) ~= "string" then
+		return
+	end
+	local character = actor.Character
+	if not character or not character.Parent then
+		return
+	end
+	local posArg = if typeof(targetPos) == "Vector3" then targetPos else nil
+
+	if actionKind == "UV" or actionKind == "UVStunned" or actionKind == "UVBeam" then
+		if shouldEmitActionVfx(actor, "UV") then
+			spawnUVCone(character, posArg)
+			spawnUVBoltArcs(character, posArg)
+		end
+	elseif actionKind == "Scanner" or actionKind == "ScanStarted" or actionKind == "ScanClear" or actionKind == "ScanAnomaly" then
+		if shouldEmitActionVfx(actor, "Scanner") then
+			local ringColor = if actionKind == "ScanAnomaly"
+				then Color3.fromRGB(235, 165, 65)
+				else Color3.fromRGB(70, 210, 235)
+			spawnScannerRing(character, ringColor)
+		end
+	elseif actionKind == "Medkit" or actionKind == "Bandage" or actionKind == "Heal" or actionKind == "MedkitUsed" then
+		if shouldEmitActionVfx(actor, "Heal") then
+			spawnHealingMotes(character)
+		end
 	end
 end)
 
@@ -1216,5 +1358,211 @@ task.spawn(function()
 		ambientEmitter.Rate = if isNightOrDusk and not isReducedFlash() and root ~= nil then 5 else 0
 
 		task.wait(0.5)
+	end
+end)
+
+-- 8. Locomotion & Monster Kinetic Ground VFX (respects FNABKReducedFlash, distance-culled < 80 studs)
+local GROUND_VFX_CULL_STUDS = 80
+local PLAYER_DUST_CADENCE = 0.28
+local ENEMY_STEP_CADENCE = 0.32
+
+local function isWithinGroundVfxRange(pos: Vector3): boolean
+	local cam = Workspace.CurrentCamera
+	if cam then
+		return (pos - cam.CFrame.Position).Magnitude < GROUND_VFX_CULL_STUDS
+	end
+	local localRoot = getLocalRoot()
+	if localRoot then
+		return (pos - localRoot.Position).Magnitude < GROUND_VFX_CULL_STUDS
+	end
+	return false
+end
+
+local function spawnFootDustPuffs(feetPos: Vector3, count: number, spread: number)
+	for _ = 1, count do
+		local puff = createVfxPart("FNABKFootDustVFX", Color3.fromRGB(175, 172, 165), 0.58)
+		puff.Material = Enum.Material.SmoothPlastic
+		puff.Shape = Enum.PartType.Ball
+		puff.Size = Vector3.new(0.45, 0.3, 0.45)
+		local offset = Vector3.new(rng:NextNumber(-spread, spread), rng:NextNumber(0.05, 0.25), rng:NextNumber(-spread, spread))
+		puff.CFrame = CFrame.new(feetPos + offset)
+		TweenService:Create(puff, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = CFrame.new(feetPos + offset + Vector3.new(offset.X * 0.7, 0.35, offset.Z * 0.7)),
+			Size = Vector3.new(0.95, 0.55, 0.95),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(puff, 0.3)
+	end
+end
+
+local function spawnMonsterStepVfx(root: BasePart, npcType: string)
+	local feetPos = root.Position - Vector3.new(0, 2.6, 0)
+	if npcType == "Machine" then
+		spawnBallisticBurst(feetPos, 3, Color3.fromRGB(255, 185, 75), 6, 12, 34, 0.24, false)
+	else
+		local wisp = createVfxPart("FNABKShadowWispVFX", Color3.fromRGB(48, 36, 66), 0.45)
+		wisp.Material = Enum.Material.SmoothPlastic
+		wisp.Shape = Enum.PartType.Ball
+		wisp.Size = Vector3.new(0.7, 0.35, 0.7)
+		wisp.CFrame = CFrame.new(feetPos + Vector3.new(rng:NextNumber(-0.5, 0.5), 0.15, rng:NextNumber(-0.5, 0.5)))
+		TweenService:Create(wisp, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = wisp.CFrame * CFrame.new(0, 0.65, 0),
+			Size = Vector3.new(1.35, 0.7, 1.35),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(wisp, 0.34)
+	end
+end
+
+local function spawnMonsterLungeVfx(root: BasePart, npcType: string)
+	if isReducedFlash() or not isWithinGroundVfxRange(root.Position) then
+		return
+	end
+	local streakColor = if npcType == "Machine" then Color3.fromRGB(255, 190, 80) else Color3.fromRGB(165, 130, 225)
+	for i = -1, 1, 2 do
+		local streak = createVfxPart("FNABKLungeWindVFX", streakColor, 0.35)
+		streak.Size = Vector3.new(0.12, 0.12, 2.2)
+		local startCF = root.CFrame * CFrame.new(i * 1.1, 0.2, 0.5)
+		local endCF = root.CFrame * CFrame.new(i * 1.35, 0.1, -4.5)
+		streak.CFrame = startCF
+		TweenService:Create(streak, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = endCF,
+			Size = Vector3.new(0.05, 0.05, 3.6),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(streak, 0.24)
+	end
+	spawnBallisticBurst(root.Position - Vector3.new(0, 2.5, 0), 4, streakColor, 8, 15, 32, 0.26, false)
+end
+
+type GroundEnemyEntry = {
+	model: Model,
+	root: BasePart,
+	npcType: string,
+	lastStepAt: number,
+	lastPos: Vector3,
+	conn: RBXScriptConnection,
+}
+
+local trackedGroundEnemies: { [Model]: GroundEnemyEntry } = {}
+
+local function isGroundVfxEnemy(npcType: unknown): boolean
+	return npcType == "Creature" or npcType == "Mimic" or npcType == "Machine"
+end
+
+local function registerGroundEnemy(inst: Instance)
+	if not inst:IsA("Model") or trackedGroundEnemies[inst] then
+		return
+	end
+	local npcType = inst:GetAttribute("NPCType")
+	local root = inst.PrimaryPart
+	if not isGroundVfxEnemy(npcType) or not root then
+		return
+	end
+	local npcTypeStr = npcType :: string
+	local conn = inst:GetAttributeChangedSignal("EnemyAttackSeq"):Connect(function()
+		if inst.Parent and root.Parent then
+			spawnMonsterLungeVfx(root, npcTypeStr)
+		end
+	end)
+	trackedGroundEnemies[inst] = {
+		model = inst,
+		root = root,
+		npcType = npcTypeStr,
+		lastStepAt = 0,
+		lastPos = root.Position,
+		conn = conn,
+	}
+end
+
+local function watchGroundEnemyContainer(container: Instance)
+	for _, desc in ipairs(container:GetDescendants()) do
+		registerGroundEnemy(desc)
+	end
+	container.DescendantAdded:Connect(registerGroundEnemy)
+end
+
+for _, name in ipairs({ "FNABKGraybox", "FNABKWaveEnemies", "ListeningCreature" }) do
+	local existing = Workspace:FindFirstChild(name)
+	if existing then
+		if name == "ListeningCreature" then
+			registerGroundEnemy(existing)
+		else
+			watchGroundEnemyContainer(existing)
+		end
+	end
+end
+Workspace.ChildAdded:Connect(function(child: Instance)
+	if child.Name == "FNABKGraybox" or child.Name == "FNABKWaveEnemies" then
+		watchGroundEnemyContainer(child)
+	elseif child.Name == "ListeningCreature" then
+		registerGroundEnemy(child)
+	end
+end)
+
+local playerWasAirborne: { [Player]: boolean } = {}
+local playerLastDustAt: { [Player]: number } = {}
+Players.PlayerRemoving:Connect(function(player: Player)
+	playerWasAirborne[player] = nil
+	playerLastDustAt[player] = nil
+end)
+
+local groundVfxClock = 0
+RunService.Heartbeat:Connect(function(dt: number)
+	groundVfxClock += dt
+	if groundVfxClock < 0.08 then
+		return
+	end
+	local stepDt = groundVfxClock
+	groundVfxClock = 0
+
+	if isReducedFlash() then
+		return
+	end
+
+	local now = os.clock()
+	for _, player in ipairs(Players:GetPlayers()) do
+		local char = player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local root = getCharacterRoot(char)
+		if hum and root and hum.Health > 0 and isWithinGroundVfxRange(root.Position) then
+			local airborne = hum.FloorMaterial == Enum.Material.Air
+			local wasAir = playerWasAirborne[player] == true
+			playerWasAirborne[player] = airborne
+			local feetPos = root.Position - Vector3.new(0, 2.8, 0)
+			if wasAir and not airborne then
+				playerLastDustAt[player] = now
+				spawnFootDustPuffs(feetPos, 3, 0.75)
+			elseif not airborne then
+				local vel = root.AssemblyLinearVelocity
+				local flatSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+				if flatSpeed >= 18 and (now - (playerLastDustAt[player] or 0)) >= PLAYER_DUST_CADENCE then
+					playerLastDustAt[player] = now
+					spawnFootDustPuffs(feetPos, 1, 0.35)
+				end
+			end
+		else
+			playerWasAirborne[player] = nil
+		end
+	end
+
+	for model, entry in pairs(trackedGroundEnemies) do
+		if not model.Parent or not entry.root.Parent then
+			entry.conn:Disconnect()
+			trackedGroundEnemies[model] = nil
+			continue
+		end
+		local pos = entry.root.Position
+		local flatSpeed = Vector3.new(pos.X - entry.lastPos.X, 0, pos.Z - entry.lastPos.Z).Magnitude / math.max(stepDt, 0.05)
+		entry.lastPos = pos
+		if isWithinGroundVfxRange(pos) and flatSpeed >= 12 and (now - entry.lastStepAt) >= ENEMY_STEP_CADENCE then
+			local state = if entry.npcType == "Mimic"
+				then model:GetAttribute("MimicState")
+				else model:GetAttribute("EnemyState")
+			if state == "Chase" or state == "Attack" then
+				entry.lastStepAt = now
+				spawnMonsterStepVfx(entry.root, entry.npcType)
+			end
+		end
 	end
 end)

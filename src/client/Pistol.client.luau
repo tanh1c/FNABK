@@ -14,11 +14,19 @@ local label = UITheme.createLabel(
 	gui,
 	"AmmoStatus",
 	UDim2.fromOffset(210, 34),
-	UDim2.new(1, -12, 1, -16),
+	UDim2.new(1, -12, 1, -218),
 	Vector2.new(1, 1),
 	15
 )
 label.Visible = false
+
+local function updateAmmoDock()
+	local minimapVisible = player:GetAttribute("FNABKMinimapVisible") ~= false
+	label.Position = if minimapVisible then UDim2.new(1, -12, 1, -218) else UDim2.new(1, -12, 1, -16)
+end
+
+player:GetAttributeChangedSignal("FNABKMinimapVisible"):Connect(updateAmmoDock)
+updateAmmoDock()
 
 local fireGeneration = 0
 local charConnections: { RBXScriptConnection } = {}

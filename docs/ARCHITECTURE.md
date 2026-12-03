@@ -112,6 +112,10 @@ Sprint 11 additions (CR-028):
 - **Client (`src/client`):** `RescueMap.client.luau` updated to consume `MapFootprintPublisher` replicated footprints (with local fallback) for `Workspace.StreamingEnabled = true` compatibility.
 - **Tooling (`tools/`):** `tools/studio-maintenance/SanitizePlaceAssets.luau` (Edit-mode-only dry-run/apply asset sanitizer clearing broken legacy Sound/Asset IDs and empty `http`/`https` URLs across `Workspace` and `ServerStorage` with `ChangeHistoryService` waypoints) and `tools/studio-qa/VerifyLivePlace.luau` (Playtest live-place QA verification script).
 
+Sprint 12 additions (CR-029):
+- **Server (`src/server`):** `CombatService.luau` (`BatonSwing` remote + per-player 3-step combo tracking), `UVService.luau`, `ScannerService.luau`, and `MedkitService.luau` (`PlayerActionVFX` remote + `FNABKScanning` / `FNABKBandaging` / `FNABKHealSeq` replication for multiplayer action parity).
+- **Client (`src/client`):** `Minimap.client.luau` (bottom-right Night Watch `FNABKMinimap` at `DisplayOrder = 8`, `[N]` toggle, `VIEW_RADIUS = 220` studs, `MapFootprintCodec` streaming-safe campus layer, `RescueObjectives` dots, and non-spoiler `SURV-06` teammate markers with `FNABKMapPos` fallback), `Pistol.client.luau` (minimap-aware `AmmoStatus` docking), `Bootstrap.client.luau` (`{ "N", "Toggle Minimap" }` keybind row), `CombatAnimation.client.luau` / `InteractionAnimation.client.luau` (replicated multiplayer swings/actions), `NpcAnimator.client.luau` (streaming-safe `SubRig` rebuild, `AnimationConstraint` + fuzzy `Bone` matching, and whole-body kinetic motion), and `WorldVFX.client.luau` (all-player Baton combo trails/arcs, `PlayerActionVFX`, and distance-culled locomotion/enemy ground VFX).
+
 ## Trust boundary
 
 `SurvivorHealth` is a server-only shared hit path for baton and prototype pistol targets (SURV-13). It tracks prototype survivor health as model attributes and schedules one recovery on incapacitation; clients cannot choose damage. The current pose assumes anchored graybox students. The 60-second timer is not yet persisted or tied to session pause, and self-defense and survivor interactions remain unimplemented.

@@ -29,19 +29,18 @@ type PlayerAnimState = {
 	cratePhase: number,
 	downedAlpha: number,
 	elimAlpha: number,
-}
-
-type LocalActionState = {
 	uvTimer: number,
 	scannerActive: boolean,
 	scannerElapsed: number,
 	healTimer: number,
 	healDuration: number,
 	healElapsed: number,
+	wasBandaging: boolean,
 	promptHoldActive: boolean,
 	promptHoldElapsed: number,
 	promptKneel: boolean,
 	promptTapTimer: number,
+	lastPromptTapSeq: number,
 }
 
 local UV_DURATION = 0.48
@@ -53,24 +52,13 @@ local DEFAULT_RELOAD_DURATION = 1.4
 
 local localPlayer = Players.LocalPlayer
 local playerStates: { [Player]: PlayerAnimState } = {}
-local localAction: LocalActionState = {
-	uvTimer = 0,
-	scannerActive = false,
-	scannerElapsed = 0,
-	healTimer = 0,
-	healDuration = MEDKIT_DURATION,
-	healElapsed = 0,
-	promptHoldActive = false,
-	promptHoldElapsed = 0,
-	promptKneel = false,
-	promptTapTimer = 0,
-}
 
 local function getPlayerState(player: Player): PlayerAnimState
 	local existing = playerStates[player]
 	if existing then
 		return existing
 	end
+	local tapSeqAttr = player:GetAttribute("FNABKPromptTapSeq")
 	local created: PlayerAnimState = {
 		aimAlpha = 0,
 		recoilElapsed = 1,
@@ -82,6 +70,18 @@ local function getPlayerState(player: Player): PlayerAnimState
 		cratePhase = 0,
 		downedAlpha = 0,
 		elimAlpha = 0,
+		uvTimer = 0,
+		scannerActive = false,
+		scannerElapsed = 0,
+		healTimer = 0,
+		healDuration = MEDKIT_DURATION,
+		healElapsed = 0,
+		wasBandaging = false,
+		promptHoldActive = false,
+		promptHoldElapsed = 0,
+		promptKneel = false,
+		promptTapTimer = 0,
+		lastPromptTapSeq = if typeof(tapSeqAttr) == "number" then tapSeqAttr else 0,
 	}
 	playerStates[player] = created
 	return created
@@ -99,17 +99,16 @@ local function resetTransientState(player: Player)
 		state.cratePhase = 0
 		state.downedAlpha = 0
 		state.elimAlpha = 0
-	end
-	if player == localPlayer then
-		localAction.uvTimer = 0
-		localAction.scannerActive = false
-		localAction.scannerElapsed = 0
-		localAction.healTimer = 0
-		localAction.healElapsed = 0
-		localAction.promptHoldActive = false
-		localAction.promptHoldElapsed = 0
-		localAction.promptKneel = false
-		localAction.promptTapTimer = 0
+		state.uvTimer = 0
+		state.scannerActive = false
+		state.scannerElapsed = 0
+		state.healTimer = 0
+		state.healElapsed = 0
+		state.wasBandaging = false
+		state.promptHoldActive = false
+		state.promptHoldElapsed = 0
+		state.promptKneel = false
+		state.promptTapTimer = 0
 	end
 end
 
@@ -139,17 +138,35 @@ local function bindRemote(remote: Instance)
 				state.recoilElapsed = 0
 			end
 		end)
+	elseif remote.Name == "PlayerActionVFX" then
+		remote.OnClientEvent:Connect(function(actor: unknown, actionKind: unknown)
+			if typeof(actor) ~= "Instance" or not actor:IsA("Player") or actor == localPlayer then
+				return
+			end
+			local state = getPlayerState(actor)
+			if actionKind == "UV" then
+				state.uvTimer = UV_DURATION
+			elseif actionKind == "Medkit" then
+				state.healDuration = MEDKIT_DURATION
+				state.healTimer = MEDKIT_DURATION
+				state.healElapsed = 0
+			elseif actionKind == "Scanner" then
+				state.scannerActive = true
+				state.scannerElapsed = 0
+			end
+		end)
 	elseif remote.Name == "UVFeedback" then
 		remote.OnClientEvent:Connect(function(code: unknown)
 			if code == "UVStunned" or code == "UVMiss" or code == "UVOutOfRange" then
-				localAction.uvTimer = UV_DURATION
+				getPlayerState(localPlayer).uvTimer = UV_DURATION
 			end
 		end)
 	elseif remote.Name == "ScannerFeedback" then
 		remote.OnClientEvent:Connect(function(code: unknown)
+			local state = getPlayerState(localPlayer)
 			if code == "ScanStarted" then
-				localAction.scannerActive = true
-				localAction.scannerElapsed = 0
+				state.scannerActive = true
+				state.scannerElapsed = 0
 			elseif
 				code == "ScanClear"
 				or code == "ScanAnomaly"
@@ -157,25 +174,27 @@ local function bindRemote(remote: Instance)
 				or code == "ScanOutOfRange"
 				or code == "ScanBlocked"
 			then
-				localAction.scannerActive = false
+				state.scannerActive = false
 			end
 		end)
 	elseif remote.Name == "MedkitFeedback" then
 		remote.OnClientEvent:Connect(function(code: unknown)
 			if code == "MedkitUsed" then
-				localAction.healDuration = MEDKIT_DURATION
-				localAction.healTimer = MEDKIT_DURATION
-				localAction.healElapsed = 0
+				local state = getPlayerState(localPlayer)
+				state.healDuration = MEDKIT_DURATION
+				state.healTimer = MEDKIT_DURATION
+				state.healElapsed = 0
 			end
 		end)
 	elseif remote.Name == "ShareFeedback" then
 		remote.OnClientEvent:Connect(function(message: unknown)
+			local state = getPlayerState(localPlayer)
 			if message == "Using bandage (3 seconds)" then
-				localAction.healDuration = BANDAGE_DURATION
-				localAction.healTimer = BANDAGE_DURATION
-				localAction.healElapsed = 0
+				state.healDuration = BANDAGE_DURATION
+				state.healTimer = BANDAGE_DURATION
+				state.healElapsed = 0
 			elseif message == "Bandage interrupted" or message == "Bandage applied" then
-				localAction.healTimer = 0
+				state.healTimer = 0
 			end
 		end)
 	end
@@ -217,24 +236,26 @@ PromptService.PromptButtonHoldBegan:Connect(function(prompt: ProximityPrompt, wh
 	if who ~= localPlayer then
 		return
 	end
-	localAction.promptHoldActive = true
-	localAction.promptHoldElapsed = 0
-	localAction.promptKneel = isKneelPrompt(prompt.Name)
+	local state = getPlayerState(localPlayer)
+	state.promptHoldActive = true
+	state.promptHoldElapsed = 0
+	state.promptKneel = isKneelPrompt(prompt.Name)
 end)
 
 PromptService.PromptButtonHoldEnded:Connect(function(_prompt: ProximityPrompt, who: Player)
 	if who ~= localPlayer then
 		return
 	end
-	localAction.promptHoldActive = false
+	getPlayerState(localPlayer).promptHoldActive = false
 end)
 
 PromptService.PromptTriggered:Connect(function(_prompt: ProximityPrompt, who: Player)
 	if who ~= localPlayer then
 		return
 	end
-	localAction.promptHoldActive = false
-	localAction.promptTapTimer = PROMPT_TAP_DURATION
+	local state = getPlayerState(localPlayer)
+	state.promptHoldActive = false
+	state.promptTapTimer = PROMPT_TAP_DURATION
 end)
 
 local function getEquippedFirearm(character: Model): (Tool?, string?)
@@ -460,36 +481,79 @@ end)
 
 -- 3. ActiveInteraction (priority 42)
 PoseComposer.registerLayer("ActiveInteraction", 42, function(ctx: CharacterContext): LayerOutput?
-	if not ctx.isLocal then
-		return nil
-	end
+	local state = getPlayerState(ctx.player)
 	local dt = math.min(ctx.dt, 0.1)
 
-	if localAction.uvTimer > 0 then
-		localAction.uvTimer = math.max(0, localAction.uvTimer - dt)
-	end
-	if localAction.scannerActive then
-		localAction.scannerElapsed += dt
-		if localAction.scannerElapsed >= SCANNER_MAX_DURATION then
-			localAction.scannerActive = false
+	if not ctx.isLocal then
+		local scanningAttr = ctx.player:GetAttribute("FNABKScanning") == true
+		if scanningAttr then
+			if not state.scannerActive then
+				state.scannerActive = true
+				state.scannerElapsed = 0
+			end
+		else
+			state.scannerActive = false
+		end
+
+		local bandagingAttr = ctx.player:GetAttribute("FNABKBandaging") == true
+		if bandagingAttr then
+			if not state.wasBandaging then
+				state.healDuration = BANDAGE_DURATION
+				state.healTimer = BANDAGE_DURATION
+				state.healElapsed = 0
+			end
+			state.wasBandaging = true
+		elseif state.wasBandaging then
+			if state.healDuration == BANDAGE_DURATION then
+				state.healTimer = 0
+			end
+			state.wasBandaging = false
+		end
+
+		local promptHold = ctx.player:GetAttribute("FNABKPromptHold")
+		if promptHold == "Kneel" or promptHold == "Reach" then
+			if not state.promptHoldActive then
+				state.promptHoldActive = true
+				state.promptHoldElapsed = 0
+			end
+			state.promptKneel = (promptHold == "Kneel")
+		else
+			state.promptHoldActive = false
+		end
+
+		local tapSeq = ctx.player:GetAttribute("FNABKPromptTapSeq")
+		if typeof(tapSeq) == "number" and tapSeq ~= state.lastPromptTapSeq then
+			state.lastPromptTapSeq = tapSeq
+			state.promptHoldActive = false
+			state.promptTapTimer = PROMPT_TAP_DURATION
 		end
 	end
-	if localAction.healTimer > 0 then
-		localAction.healTimer = math.max(0, localAction.healTimer - dt)
-		localAction.healElapsed += dt
+
+	if state.uvTimer > 0 then
+		state.uvTimer = math.max(0, state.uvTimer - dt)
 	end
-	if localAction.promptHoldActive then
-		localAction.promptHoldElapsed += dt
+	if state.scannerActive then
+		state.scannerElapsed += dt
+		if state.scannerElapsed >= SCANNER_MAX_DURATION then
+			state.scannerActive = false
+		end
 	end
-	if localAction.promptTapTimer > 0 then
-		localAction.promptTapTimer = math.max(0, localAction.promptTapTimer - dt)
+	if state.healTimer > 0 then
+		state.healTimer = math.max(0, state.healTimer - dt)
+		state.healElapsed += dt
+	end
+	if state.promptHoldActive then
+		state.promptHoldElapsed += dt
+	end
+	if state.promptTapTimer > 0 then
+		state.promptTapTimer = math.max(0, state.promptTapTimer - dt)
 	end
 
 	local joints: { [string]: JointBlend } = {}
 	local activeWeight = 0
 
-	if localAction.uvTimer > 0 then
-		local p = 1 - (localAction.uvTimer / UV_DURATION)
+	if state.uvTimer > 0 then
+		local p = 1 - (state.uvTimer / UV_DURATION)
 		local w = math.sin(math.pi * math.clamp(p, 0, 1))
 		activeWeight = math.max(activeWeight, w)
 		if ctx.rigType == Enum.HumanoidRigType.R15 then
@@ -508,9 +572,9 @@ PoseComposer.registerLayer("ActiveInteraction", 42, function(ctx: CharacterConte
 				weight = w,
 			}
 		end
-	elseif localAction.scannerActive then
+	elseif state.scannerActive then
 		activeWeight = 1
-		local sweep = math.sin(localAction.scannerElapsed * 2.6) * 14
+		local sweep = math.sin(state.scannerElapsed * 2.6) * 14
 		if ctx.rigType == Enum.HumanoidRigType.R15 then
 			joints.RightShoulder = {
 				offset = CFrame.Angles(math.rad(82), math.rad(8 + sweep), 0),
@@ -527,10 +591,10 @@ PoseComposer.registerLayer("ActiveInteraction", 42, function(ctx: CharacterConte
 				weight = 1,
 			}
 		end
-	elseif localAction.healTimer > 0 then
-		local fade = math.clamp(localAction.healTimer / 0.18, 0, 1)
+	elseif state.healTimer > 0 then
+		local fade = math.clamp(state.healTimer / 0.18, 0, 1)
 		activeWeight = fade
-		local wrap = math.sin(localAction.healElapsed * 7.5) * 10
+		local wrap = math.sin(state.healElapsed * 7.5) * 10
 		if ctx.rigType == Enum.HumanoidRigType.R15 then
 			joints.Neck = {
 				offset = CFrame.Angles(math.rad(-18), 0, 0),
@@ -561,11 +625,11 @@ PoseComposer.registerLayer("ActiveInteraction", 42, function(ctx: CharacterConte
 				weight = fade,
 			}
 		end
-	elseif localAction.promptHoldActive then
+	elseif state.promptHoldActive then
 		activeWeight = 1
-		local work = math.sin(localAction.promptHoldElapsed * 6)
+		local work = math.sin(state.promptHoldElapsed * 6)
 		if ctx.rigType == Enum.HumanoidRigType.R15 then
-			if localAction.promptKneel then
+			if state.promptKneel then
 				joints.Root = {
 					offset = CFrame.new(0, -0.75, 0),
 				}
@@ -605,8 +669,8 @@ PoseComposer.registerLayer("ActiveInteraction", 42, function(ctx: CharacterConte
 				mode = "override",
 			}
 		end
-	elseif localAction.promptTapTimer > 0 then
-		local p = 1 - (localAction.promptTapTimer / PROMPT_TAP_DURATION)
+	elseif state.promptTapTimer > 0 then
+		local p = 1 - (state.promptTapTimer / PROMPT_TAP_DURATION)
 		local w = math.sin(math.pi * math.clamp(p, 0, 1))
 		activeWeight = w
 		if ctx.rigType == Enum.HumanoidRigType.R15 then

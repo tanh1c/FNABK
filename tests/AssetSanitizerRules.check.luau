@@ -24,13 +24,30 @@ do
 	end
 end
 
--- Legacy http(s) URLs (including empty ?id=)
+-- Legacy http(s) URLs: empty/non-numeric and blocked IDs are blocked; valid numeric IDs are allowed
 do
-	local legacyUrl = "http" .. "://www.roblox.com/asset/?id="
-	local blocked, reason = AssetSanitizerRules.classifyAssetId(legacyUrl)
-	assert(blocked == true, "Expected legacy http URL to be blocked")
+	local legacyEmptyUrl = "http" .. "://www.roblox.com/asset/?id="
+	local blocked, reason = AssetSanitizerRules.classifyAssetId(legacyEmptyUrl)
+	assert(blocked == true, "Expected empty legacy http URL to be blocked")
 	assert(reason == "legacy_http_url", "Expected reason legacy_http_url")
-	assert(AssetSanitizerRules.isBlockedAssetId(legacyUrl) == true)
+	assert(AssetSanitizerRules.isBlockedAssetId(legacyEmptyUrl) == true)
+
+	local legacyBlockedUrl = "http" .. "://www.roblox.com/asset/?id=1489924400"
+	local blocked2, reason2 = AssetSanitizerRules.classifyAssetId(legacyBlockedUrl)
+	assert(blocked2 == true, "Expected blocked numeric ID in legacy http URL to be blocked")
+	assert(reason2 == "archived", "Expected reason archived for 1489924400")
+	assert(AssetSanitizerRules.isBlockedAssetId(legacyBlockedUrl) == true)
+
+	for _, validUrl in
+		{
+			"http" .. "://www.roblox.com/asset/?id=507777826",
+			"http" .. "://www.roblox.com/asset/?id=180426354",
+		}
+	do
+		local okBlocked, okReason = AssetSanitizerRules.classifyAssetId(validUrl)
+		assert(okBlocked == false and okReason == nil, `Expected valid http asset URL {validUrl} to be allowed`)
+		assert(AssetSanitizerRules.isBlockedAssetId(validUrl) == false)
+	end
 end
 
 -- Built-in rbxasset://sounds/* cues remain allowed for Sound instances

@@ -20,6 +20,7 @@ local REMOTE_FOLDER_NAME = "FNABKRemotes"
 local ROUND_STATE_FOLDER_NAME = "FNABKRoundState"
 local BATON_NAME = "Baton"
 local REMOTE_MIN_INTERVAL_SECONDS = 0.08
+local COMBO_RESET_SECONDS = 1.8
 local STUDENT_FLEE_DISTANCE = 28
 local STUDENT_FLEE_SPEED = 10
 
@@ -467,6 +468,7 @@ function CombatService.Start(map: Folder, mimic: Model, config: CombatConfig, ap
 	local attackRequest = makeRemote(remotesFolder, "AttackRequest")
 	local attackFeedback = makeRemote(remotesFolder, "AttackFeedback")
 	local combatVfx = makeRemote(remotesFolder, "CombatVFX")
+	local batonSwing = makeRemote(remotesFolder, "BatonSwing")
 	local roundState = getOrCreateFolder(ReplicatedStorage, ROUND_STATE_FOLDER_NAME)
 	local trust = getOrCreateIntValue(roundState, "Trust", config.trustInitial)
 	local alert = getOrCreateIntValue(roundState, "Alert", 0)
@@ -474,6 +476,8 @@ function CombatService.Start(map: Folder, mimic: Model, config: CombatConfig, ap
 
 	local lastRemoteAt: { [Player]: number } = {}
 	local nextAttackAt: { [Player]: number } = {}
+	local comboStep: { [Player]: number } = {}
+	local lastSwingAt: { [Player]: number } = {}
 
 	local function respond(player: Player, code: string, detail: string?)
 		attackFeedback:FireClient(player, code, detail)
@@ -490,6 +494,8 @@ function CombatService.Start(map: Folder, mimic: Model, config: CombatConfig, ap
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastRemoteAt[player] = nil
 		nextAttackAt[player] = nil
+		comboStep[player] = nil
+		lastSwingAt[player] = nil
 	end)
 	for _, player in ipairs(Players:GetPlayers()) do
 		registerPlayer(player)
@@ -545,6 +551,13 @@ function CombatService.Start(map: Folder, mimic: Model, config: CombatConfig, ap
 			return
 		end
 		nextAttackAt[player] = now + config.batonCooldownSeconds
+		local prevStep = comboStep[player] or 0
+		local prevSwingAt = lastSwingAt[player] or -math.huge
+		local step = if (now - prevSwingAt) > COMBO_RESET_SECONDS then 1 else ((prevStep % 3) + 1)
+		comboStep[player] = step
+		lastSwingAt[player] = now
+		player:SetAttribute("FNABKSwingCombo", step)
+		batonSwing:FireAllClients(player, step)
 		player:SetAttribute("FNABKImmuneUntil", nil)
 
 		-- ponytail: one nearby target in a 120-degree forward arc; replace with a validated swept hitbox if melee expands.
@@ -606,13 +619,13 @@ function CombatService.Start(map: Folder, mimic: Model, config: CombatConfig, ap
 					descendant.Material = Enum.Material.Slate
 				end
 			end
-			combatVfx:FireAllClients(player, targetRoot.Position, true, target)
+			combatVfx:FireAllClients(player, targetRoot.Position, true, target, step)
 			respond(player, "Defeated")
 			print(string.format("[FNABK][Combat] %s -> Defeated", npcType))
 			return
 		end
 
-		combatVfx:FireAllClients(player, targetRoot.Position, false, target)
+		combatVfx:FireAllClients(player, targetRoot.Position, false, target, step)
 		respond(player, "Hit", string.format("%d HP", remainingHealth))
 		print(string.format("[FNABK][Combat] %s hit; HP=%d", npcType, remainingHealth))
 	end)

@@ -18,9 +18,13 @@ type MotionState = {
 	humanoid: Humanoid?,
 	stateConn: RBXScriptConnection?,
 	wasAirborne: boolean,
+	wasGrounded: boolean,
 	landTimer: number,
 	sprintAlpha: number,
 	sprintPhase: number,
+	walkAlpha: number,
+	walkPhase: number,
+	fallbackAlpha: number,
 	leanRoll: number,
 	crouchAlpha: number,
 	crouchPhase: number,
@@ -87,9 +91,13 @@ local function getState(character: Model, humanoid: Humanoid): MotionState
 		humanoid = nil,
 		stateConn = nil,
 		wasAirborne = false,
+		wasGrounded = humanoid.FloorMaterial ~= Enum.Material.Air,
 		landTimer = 0,
 		sprintAlpha = 0,
 		sprintPhase = 0,
+		walkAlpha = 0,
+		walkPhase = 0,
+		fallbackAlpha = 0,
 		leanRoll = 0,
 		crouchAlpha = 0,
 		crouchPhase = 0,
@@ -167,11 +175,17 @@ PoseComposer.registerLayer("LocomotionPolish", 10, function(ctx: CharacterContex
 	local state = getState(ctx.character, ctx.humanoid)
 	local dt = math.min(ctx.dt, 0.1)
 
+	if not state.wasGrounded and ctx.grounded then
+		state.landTimer = LAND_DURATION
+	end
+	state.wasGrounded = ctx.grounded
+
 	if state.landTimer > 0 then
 		state.landTimer = math.max(0, state.landTimer - dt)
 	end
 	local landWeight = evalLandingWeight(state.landTimer)
 
+	local isMovingGrounded = ctx.horizontalSpeed > 0.8 and ctx.grounded
 	local isSprinting = ctx.humanoid.WalkSpeed > config.walkSpeed + 1
 		and ctx.horizontalSpeed > 11
 		and ctx.grounded
@@ -184,29 +198,75 @@ PoseComposer.registerLayer("LocomotionPolish", 10, function(ctx: CharacterContex
 		state.sprintPhase += math.max(ctx.horizontalSpeed, 8) * 0.85 * dt
 	end
 
+	local targetWalk = if isMovingGrounded and not isSprinting then 1 else 0
+	state.walkAlpha += (targetWalk - state.walkAlpha) * AnimationCurves.dampAlpha(12, dt)
+	if state.walkAlpha < 0.005 and targetWalk == 0 then
+		state.walkAlpha = 0
+	end
+
+	local targetFallback = if isMovingGrounded and not ctx.hasActiveAnimTracks then 1 else 0
+	state.fallbackAlpha += (targetFallback - state.fallbackAlpha) * AnimationCurves.dampAlpha(14, dt)
+	if state.fallbackAlpha < 0.005 and targetFallback == 0 then
+		state.fallbackAlpha = 0
+	end
+
+	if state.walkAlpha > 0.01 or state.fallbackAlpha > 0.01 then
+		state.walkPhase += math.max(ctx.horizontalSpeed, 4) * 0.95 * dt
+	end
+	local walkSwing, walkBob, walkSway = AnimationCurves.evalStrideWave(state.walkPhase)
+
 	local turnRoll = math.clamp(ctx.yawRate * 1.4 - ctx.localVelocity.X * 0.24, -6, 6)
 	state.leanRoll += (turnRoll - state.leanRoll) * AnimationCurves.dampAlpha(12, dt)
 
 	local idleAlpha = if ctx.horizontalSpeed < 0.8 and ctx.grounded then 1 else 0
 
-	if idleAlpha == 0 and state.sprintAlpha == 0 and math.abs(state.leanRoll) < 0.15 and landWeight <= 0.001 then
+	if
+		idleAlpha == 0
+		and state.sprintAlpha == 0
+		and state.walkAlpha == 0
+		and state.fallbackAlpha == 0
+		and math.abs(state.leanRoll) < 0.15
+		and landWeight <= 0.001
+	then
 		return nil
 	end
 
 	if ctx.rigType == Enum.HumanoidRigType.R6 then
-		if landWeight <= 0.001 and math.abs(state.leanRoll) < 0.2 and state.sprintAlpha <= 0.01 then
+		if
+			landWeight <= 0.001
+			and math.abs(state.leanRoll) < 0.2
+			and state.sprintAlpha <= 0.01
+			and state.walkAlpha <= 0.01
+			and state.fallbackAlpha <= 0.01
+		then
 			return nil
 		end
 		local r6Joints: { [string]: JointBlend } = {
 			RootJoint = {
-				offset = CFrame.new(0, -0.32 * landWeight, 0)
+				offset = CFrame.new(0, -0.32 * landWeight + walkBob * 0.12 * state.walkAlpha, 0)
 					* CFrame.Angles(
-						math.rad(-10 * state.sprintAlpha - 8 * landWeight),
-						0,
-						math.rad(state.leanRoll * 0.8)
+						math.rad(-10 * state.sprintAlpha - 8 * landWeight - 2.5 * state.walkAlpha),
+						math.rad(walkSway * 2.5 * state.walkAlpha),
+						math.rad(state.leanRoll * 0.8 + walkSwing * 1.5 * state.walkAlpha)
 					),
 			},
 		}
+		if state.fallbackAlpha > 0.01 then
+			local strideScale = math.clamp(ctx.horizontalSpeed / 14, 0.6, 1.35)
+			local fbSwing = walkSwing * state.fallbackAlpha * strideScale
+			r6Joints["Left Hip"] = {
+				offset = CFrame.Angles(0, 0, math.rad(34 * fbSwing)),
+			}
+			r6Joints["Right Hip"] = {
+				offset = CFrame.Angles(0, 0, math.rad(34 * fbSwing)),
+			}
+			r6Joints["Left Shoulder"] = {
+				offset = CFrame.Angles(0, 0, math.rad(-26 * fbSwing)),
+			}
+			r6Joints["Right Shoulder"] = {
+				offset = CFrame.Angles(0, 0, math.rad(-26 * fbSwing)),
+			}
+		end
 		return { joints = r6Joints }
 	end
 
@@ -216,22 +276,34 @@ PoseComposer.registerLayer("LocomotionPolish", 10, function(ctx: CharacterContex
 	local sprintSwing = if state.sprintAlpha > 0.01 then math.sin(state.sprintPhase) * state.sprintAlpha else 0
 	local sprintTwist = if state.sprintAlpha > 0.01 then math.cos(state.sprintPhase) * 4.5 * state.sprintAlpha else 0
 
-	local waistPitch = 1.6 * breath * idleAlpha - 13 * state.sprintAlpha - 10 * landWeight
-	local waistRoll = state.leanRoll
-	local neckPitch = -0.8 * breath * idleAlpha + 11 * state.sprintAlpha + 6 * landWeight
-	local neckRoll = -state.leanRoll * (4 / 6)
+	local walkWeight = state.walkAlpha
+	local walkTwist = walkSway * 5.0 * walkWeight
+	local walkRoll = walkSwing * 2.2 * walkWeight
+	local walkPitch = (-3.5 + walkBob * 2.0) * walkWeight
+
+	local waistPitch = 1.6 * breath * idleAlpha - 13 * state.sprintAlpha - 10 * landWeight + walkPitch
+	local waistRoll = state.leanRoll + walkRoll
+	local waistYaw = sprintTwist + walkTwist
+	local neckPitch = -0.8 * breath * idleAlpha + 11 * state.sprintAlpha + 6 * landWeight - walkPitch * 0.5
+	local neckRoll = -(state.leanRoll + walkRoll) * (4 / 6)
+	local neckYaw = -(sprintTwist * 0.6 + walkTwist * 0.55)
 
 	joints.Waist = {
-		offset = CFrame.Angles(math.rad(waistPitch), math.rad(sprintTwist), math.rad(waistRoll)),
+		offset = CFrame.Angles(math.rad(waistPitch), math.rad(waistYaw), math.rad(waistRoll)),
 	}
 	joints.Neck = {
-		offset = CFrame.Angles(math.rad(neckPitch), math.rad(-sprintTwist * 0.6), math.rad(neckRoll)),
+		offset = CFrame.Angles(math.rad(neckPitch), math.rad(neckYaw), math.rad(neckRoll)),
 	}
 
+	local fb = state.fallbackAlpha
+	local strideScale = math.clamp(ctx.horizontalSpeed / 14, 0.6, 1.35)
+	local fbSwing = walkSwing * fb * strideScale
+
 	local shoulderIdle = 1.2 * breath * idleAlpha
-	local leftArmDrive = 14 * sprintSwing
-	local rightArmDrive = -14 * sprintSwing
-	if idleAlpha > 0 or state.sprintAlpha > 0.01 then
+	local walkArmAccent = 8 * walkSwing * walkWeight
+	local leftArmDrive = 14 * sprintSwing + walkArmAccent - 26 * fbSwing
+	local rightArmDrive = -14 * sprintSwing - walkArmAccent + 26 * fbSwing
+	if idleAlpha > 0 or state.sprintAlpha > 0.01 or walkWeight > 0.01 or fb > 0.01 then
 		joints.LeftShoulder = {
 			offset = CFrame.Angles(
 				math.rad(shoulderIdle + leftArmDrive),
@@ -247,37 +319,50 @@ PoseComposer.registerLayer("LocomotionPolish", 10, function(ctx: CharacterContex
 			),
 		}
 	end
-	if state.sprintAlpha > 0.01 then
-		local elbowDrive = 12 * state.sprintAlpha
+	if state.sprintAlpha > 0.01 or fb > 0.01 then
+		local elbowDrive = 12 * state.sprintAlpha + 16 * fb
+		local leftFbElbow = math.max(0, -walkSwing) * 14 * fb
+		local rightFbElbow = math.max(0, walkSwing) * 14 * fb
 		joints.LeftElbow = {
-			offset = CFrame.Angles(math.rad(elbowDrive + math.max(0, sprintSwing) * 8), 0, 0),
+			offset = CFrame.Angles(math.rad(elbowDrive + math.max(0, sprintSwing) * 8 + leftFbElbow), 0, 0),
 		}
 		joints.RightElbow = {
-			offset = CFrame.Angles(math.rad(elbowDrive + math.max(0, -sprintSwing) * 8), 0, 0),
+			offset = CFrame.Angles(math.rad(elbowDrive + math.max(0, -sprintSwing) * 8 + rightFbElbow), 0, 0),
 		}
 	end
 
-	if landWeight > 0.001 then
+	local rootY = -0.35 * landWeight + walkBob * 0.14 * walkWeight
+	if math.abs(rootY) > 0.001 then
 		joints.Root = {
-			offset = CFrame.new(0, -0.35 * landWeight, 0),
+			offset = CFrame.new(0, rootY, 0),
 		}
+	end
+
+	if landWeight > 0.001 or fb > 0.01 then
+		local leftHipPitch = 22 * landWeight + 34 * fbSwing
+		local rightHipPitch = 22 * landWeight - 34 * fbSwing
+		local leftKneePitch = -36 * landWeight - math.max(0, -walkSwing) * 42 * fb * strideScale - 8 * fb
+		local rightKneePitch = -36 * landWeight - math.max(0, walkSwing) * 42 * fb * strideScale - 8 * fb
+		local leftAnklePitch = 14 * landWeight - (34 * fbSwing) * 0.25
+		local rightAnklePitch = 14 * landWeight + (34 * fbSwing) * 0.25
+
 		joints.LeftHip = {
-			offset = CFrame.Angles(math.rad(22 * landWeight), 0, 0),
+			offset = CFrame.Angles(math.rad(leftHipPitch), 0, 0),
 		}
 		joints.RightHip = {
-			offset = CFrame.Angles(math.rad(22 * landWeight), 0, 0),
+			offset = CFrame.Angles(math.rad(rightHipPitch), 0, 0),
 		}
 		joints.LeftKnee = {
-			offset = CFrame.Angles(math.rad(-36 * landWeight), 0, 0),
+			offset = CFrame.Angles(math.rad(leftKneePitch), 0, 0),
 		}
 		joints.RightKnee = {
-			offset = CFrame.Angles(math.rad(-36 * landWeight), 0, 0),
+			offset = CFrame.Angles(math.rad(rightKneePitch), 0, 0),
 		}
 		joints.LeftAnkle = {
-			offset = CFrame.Angles(math.rad(14 * landWeight), 0, 0),
+			offset = CFrame.Angles(math.rad(leftAnklePitch), 0, 0),
 		}
 		joints.RightAnkle = {
-			offset = CFrame.Angles(math.rad(14 * landWeight), 0, 0),
+			offset = CFrame.Angles(math.rad(rightAnklePitch), 0, 0),
 		}
 	end
 

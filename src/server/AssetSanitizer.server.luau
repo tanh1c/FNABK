@@ -3,12 +3,27 @@
 -- Cleans broken/legacy Sound, Animation, SpecialMesh, Decal, and Texture asset IDs on live instances
 -- without modifying .rbxl files on disk.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local AssetSanitizerRules =
 	require(ReplicatedStorage:WaitForChild("FNABKShared"):WaitForChild("AssetSanitizerRules"))
+
+local function isPlayerCharacterOrAnimate(inst: Instance): boolean
+	local anc: Instance? = inst
+	while anc ~= nil do
+		if anc:IsA("Model") and Players:GetPlayerFromCharacter(anc) ~= nil then
+			return true
+		end
+		if (anc:IsA("Script") or anc:IsA("LocalScript")) and anc.Name == "Animate" then
+			return true
+		end
+		anc = anc.Parent
+	end
+	return false
+end
 
 local function clearSound(sound: Sound): boolean
 	if not AssetSanitizerRules.isBlockedAssetId(sound.SoundId, "Sound") then
@@ -37,6 +52,9 @@ local function clearAssetProperty(inst: Instance, propName: string, value: strin
 end
 
 local function sanitizeInstance(inst: Instance): (number, number)
+	if isPlayerCharacterOrAnimate(inst) then
+		return 0, 0
+	end
 	if inst:IsA("Sound") then
 		return (if clearSound(inst) then 1 else 0), 0
 	elseif inst:IsA("Animation") then
@@ -94,5 +112,8 @@ print(
 )
 
 Workspace.DescendantAdded:Connect(function(descendant: Instance)
+	if isPlayerCharacterOrAnimate(descendant) then
+		return
+	end
 	sanitizeInstance(descendant)
 end)
