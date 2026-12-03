@@ -59,13 +59,13 @@ local function makePart(props: {
 end
 
 local function configureNightWatchLighting()
-	Lighting.ClockTime = 22.5
-	Lighting.Brightness = 1.6
-	Lighting.Ambient = Color3.fromRGB(48, 62, 82)
-	Lighting.OutdoorAmbient = Color3.fromRGB(64, 80, 104)
-	Lighting.FogColor = Color3.fromRGB(14, 24, 36)
-	Lighting.FogStart = 90
-	Lighting.FogEnd = 280
+	Lighting.ClockTime = 20.5
+	Lighting.Brightness = 2.4
+	Lighting.Ambient = Color3.fromRGB(96, 118, 146)
+	Lighting.OutdoorAmbient = Color3.fromRGB(114, 138, 168)
+	Lighting.FogColor = Color3.fromRGB(18, 30, 44)
+	Lighting.FogStart = 140
+	Lighting.FogEnd = 420
 end
 
 local function createSurfaceSign(

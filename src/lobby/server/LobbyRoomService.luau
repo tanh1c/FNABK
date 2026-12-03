@@ -39,8 +39,8 @@ local function mapErrorMessage(code: string?): string
 	elseif code == "AlreadyInRoom" then
 		return "You are already in this squad."
 	elseif code == "NotHost" then
-		return "Only the squad host can do that."
-	elseif code == "MembersNotReady" then
+		return "Only the squad leader can do that."
+	elseif code == "PlayersNotReady" or code == "MembersNotReady" then
 		return "All squad members must be ready before launching."
 	elseif code == "InvalidTarget" then
 		return "Cannot kick that player."
@@ -109,12 +109,25 @@ function LobbyRoomService.Start(config: { [string]: any }, pads: { PadRefs })
 	local function buildSyncPayload(player: Player)
 		local publicRooms = {}
 		for _, room in pairs(roomsById) do
-			if room.privacy == "Public" and room.status == "Waiting" then
-				table.insert(publicRooms, LobbyRoomState.toPublicSummary(room))
+			if room.status == "Waiting" then
+				local visible = (room.privacy == "Public")
+				if not visible and room.privacy == "Friends" then
+					if room.hostUserId == player.UserId then
+						visible = true
+					else
+						local okFriend, resFriend = pcall(function()
+							return player:IsFriendsWith(room.hostUserId)
+						end)
+						visible = okFriend and resFriend == true
+					end
+				end
+				if visible then
+					table.insert(publicRooms, LobbyRoomState.toPublicSummary(room))
+				end
 			end
 		end
 		table.sort(publicRooms, function(a, b)
-			return a.code < b.code
+			return a.title < b.title
 		end)
 
 		local myRoomSnapshot: any = nil
@@ -164,6 +177,15 @@ function LobbyRoomService.Start(config: { [string]: any }, pads: { PadRefs })
 		}
 	end
 
+	local function getLeaderName(room: Room): string
+		for _, m in ipairs(room.members) do
+			if m.userId == room.hostUserId then
+				return m.displayName
+			end
+		end
+		return if #room.members > 0 then room.members[1].displayName else "Leader"
+	end
+
 	local function updatePadVisuals()
 		for _, pad in ipairs(pads) do
 			local rId = padRoomId[pad.index]
@@ -178,25 +200,26 @@ function LobbyRoomService.Start(config: { [string]: any }, pads: { PadRefs })
 				end
 			elseif room.status == "Waiting" then
 				local rem = getPadRemaining(pad.index)
-				pad.titleLabel.Text = string.format("PAD %d [%s]", pad.index, room.code)
+				local leaderName = getLeaderName(room)
+				pad.titleLabel.Text = "DEPARTURE PAD " .. tostring(pad.index)
 				if rem ~= nil then
-					pad.statusLabel.Text = string.format("SQUAD %d/%d — %ds", #room.members, room.maxPlayers, rem)
+					pad.statusLabel.Text = string.format("LEADER: %s • %d/%d (%ds)", leaderName, #room.members, room.maxPlayers, rem)
 				else
-					pad.statusLabel.Text = string.format("SQUAD %d/%d", #room.members, room.maxPlayers)
+					pad.statusLabel.Text = string.format("LEADER: %s • %d/%d", leaderName, #room.members, room.maxPlayers)
 				end
 				pad.ring.Color = COLORS.Countdown
 				if light and light:IsA("PointLight") then
 					light.Color = COLORS.Countdown
 				end
 			elseif room.status == "Launching" then
-				pad.titleLabel.Text = string.format("PAD %d [%s]", pad.index, room.code)
+				pad.titleLabel.Text = "DEPARTURE PAD " .. tostring(pad.index)
 				pad.statusLabel.Text = "LAUNCHING..."
 				pad.ring.Color = COLORS.Launching
 				if light and light:IsA("PointLight") then
 					light.Color = COLORS.Launching
 				end
 			else
-				pad.titleLabel.Text = string.format("PAD %d [%s]", pad.index, room.code)
+				pad.titleLabel.Text = "DEPARTURE PAD " .. tostring(pad.index)
 				pad.statusLabel.Text = "LAUNCHED [LOCKED]"
 				pad.ring.Color = COLORS.Locked
 				if light and light:IsA("PointLight") then
@@ -273,7 +296,7 @@ function LobbyRoomService.Start(config: { [string]: any }, pads: { PadRefs })
 	end
 
 	local function launchRoom(room: Room, actorId: number?)
-		local okCan, errCan = LobbyRoomState.canLaunch(room, actorId)
+		local okCan, errCan = LobbyRoomState.canLaunch(room, actorId, true)
 		if not okCan then
 			if actorId then
 				local actor = Players:GetPlayerByUserId(actorId)
@@ -478,6 +501,11 @@ function LobbyRoomService.Start(config: { [string]: any }, pads: { PadRefs })
 			return
 		end
 		playerRoomId[player.UserId] = room.id
+		if room.padIndex and #room.members >= room.maxPlayers then
+			local existing = padCountdownEnd[room.padIndex]
+			local capped = os.clock() + 3
+			padCountdownEnd[room.padIndex] = if existing then math.min(existing, capped) else capped
+		end
 		broadcastAll()
 	end
 

@@ -99,29 +99,29 @@ UITheme.styleText(tacticalTag, 10, UITheme.Colors.AccentGlow)
 tacticalTag.Parent = card
 
 local function updateTacticalTag(stateFolder: Instance?)
-	local roomCodeVal = if stateFolder then stateFolder:FindFirstChild("RoomCode") else nil
-	if roomCodeVal and roomCodeVal:IsA("StringValue") and roomCodeVal.Value ~= "" then
-		tacticalTag.Text = string.format("SECTOR: HCMUT CAMPUS  •  ROOM: %s [LOCKED]", roomCodeVal.Value)
+	local squadLockedVal = if stateFolder then stateFolder:FindFirstChild("SquadLocked") else nil
+	if squadLockedVal and squadLockedVal:IsA("BoolValue") and squadLockedVal.Value == true then
+		tacticalTag.Text = "SECTOR: HCMUT CAMPUS  •  SQUAD LOCKED"
 	else
 		tacticalTag.Text = DEFAULT_TACTICAL_TAG
 	end
 end
 
-local watchedRoomCode: StringValue? = nil
+local watchedSquadLocked: BoolValue? = nil
 local function bindRoundStateTag(stateFolder: Instance)
 	updateTacticalTag(stateFolder)
-	local function attachRoomCode(child: Instance)
-		if child.Name == "RoomCode" and child:IsA("StringValue") and watchedRoomCode ~= child then
-			watchedRoomCode = child
+	local function attachSquadLocked(child: Instance)
+		if child.Name == "SquadLocked" and child:IsA("BoolValue") and watchedSquadLocked ~= child then
+			watchedSquadLocked = child
 			child.Changed:Connect(function()
 				updateTacticalTag(stateFolder)
 			end)
 			updateTacticalTag(stateFolder)
 		end
 	end
-	stateFolder.ChildAdded:Connect(attachRoomCode)
+	stateFolder.ChildAdded:Connect(attachSquadLocked)
 	for _, child in ipairs(stateFolder:GetChildren()) do
-		attachRoomCode(child)
+		attachSquadLocked(child)
 	end
 end
 

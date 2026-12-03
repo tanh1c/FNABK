@@ -67,24 +67,53 @@ local function showToast(message: string, isError: boolean?)
 	end)
 end
 
--- Bottom-Center Pad Countdown Bar
+-- Bottom-Center Pad Countdown Bar (with Leader START NOW & LEAVE)
 local padBar = Instance.new("Frame")
 padBar.Name = "PadCountdownBar"
 padBar.AnchorPoint = Vector2.new(0.5, 1)
 padBar.Position = UDim2.new(0.5, 0, 1, -22)
-padBar.Size = UDim2.fromOffset(420, 50)
+padBar.Size = UDim2.fromOffset(580, 56)
 padBar.Visible = false
-UITheme.stylePanel(padBar, UITheme.Colors.SurfaceDeep, 8)
+UITheme.stylePanel(padBar, UITheme.Colors.SurfaceDeep, 10)
 UITheme.addCornerBrackets(padBar, UITheme.Colors.Warning, 8)
 padBar.Parent = gui
 
 local padBarLabel = Instance.new("TextLabel")
 padBarLabel.Name = "PadBarText"
-padBarLabel.Size = UDim2.fromScale(1, 1)
+padBarLabel.Position = UDim2.fromOffset(4, 0)
+padBarLabel.Size = UDim2.new(1, -236, 1, 0)
 padBarLabel.BackgroundTransparency = 1
+padBarLabel.TextXAlignment = Enum.TextXAlignment.Left
 padBarLabel.Text = "DEPARTURE PAD — LAUNCHING IN 15s"
-UITheme.styleText(padBarLabel, 16, UITheme.Colors.Warning)
+UITheme.styleText(padBarLabel, 14, UITheme.Colors.Warning)
 padBarLabel.Parent = padBar
+
+local padStartBtn = UITheme.createButton(
+	padBar,
+	"PadStartNowButton",
+	"START NOW",
+	UDim2.fromOffset(124, 36),
+	UDim2.new(1, -96, 0.5, 0),
+	Vector2.new(1, 0.5),
+	UITheme.Colors.Accent
+)
+padStartBtn.Visible = false
+padStartBtn.Activated:Connect(function()
+	ActionRemote:FireServer({ action = "LaunchRoom" })
+end)
+
+local padLeaveBtn = UITheme.createButton(
+	padBar,
+	"PadLeaveButton",
+	"LEAVE",
+	UDim2.fromOffset(88, 36),
+	UDim2.fromScale(1, 0.5),
+	Vector2.new(1, 0.5),
+	UITheme.Colors.Danger
+)
+padLeaveBtn.Activated:Connect(function()
+	ActionRemote:FireServer({ action = "LeaveRoom" })
+end)
 
 -- Full-screen Deploying Overlay
 local deployOverlay = Instance.new("Frame")
@@ -163,7 +192,7 @@ tabLayout.Parent = tabBar
 
 local tabButtons: { [TabName]: TextButton } = {}
 local tabSpecs: { { key: TabName, label: string } } = {
-	{ key = "Public", label = "PUBLIC SQUADS" },
+	{ key = "Public", label = "OPEN SQUADS" },
 	{ key = "MySquad", label = "MY SQUAD" },
 	{ key = "JoinCode", label = "JOIN CODE" },
 }
@@ -220,7 +249,7 @@ local joinPromptLabel = Instance.new("TextLabel")
 joinPromptLabel.Size = UDim2.new(1, 0, 0, 32)
 joinPromptLabel.Position = UDim2.fromOffset(0, 24)
 joinPromptLabel.BackgroundTransparency = 1
-joinPromptLabel.Text = "ENTER 4-CHARACTER SQUAD CODE (e.g. BK-7X4Q)"
+joinPromptLabel.Text = "ENTER PRIVATE SQUAD CODE (SAME SERVER ONLY)"
 UITheme.styleText(joinPromptLabel, 16, UITheme.Colors.TextMuted)
 joinPromptLabel.Parent = joinCodePanel
 
@@ -296,7 +325,8 @@ local function renderPublicRooms()
 		info.BackgroundTransparency = 1
 		info.TextXAlignment = Enum.TextXAlignment.Left
 		local padTag = if room.padIndex then (" | PAD " .. tostring(room.padIndex)) else ""
-		info.Text = string.format("%s%s  (%d/%d)", room.title, padTag, room.memberCount, room.maxPlayers)
+		local privTag = if room.privacy == "Friends" then " [FRIENDS]" else ""
+		info.Text = string.format("%s%s%s  (%d/%d)", room.title, privTag, padTag, room.memberCount, room.maxPlayers)
 		UITheme.styleText(info, 15, UITheme.Colors.TextPrimary)
 		info.Parent = row
 
@@ -409,13 +439,14 @@ local function renderMySquad()
 	-- Active Squad Roster View
 	local isHost = (myRoom.hostUserId == localPlayer.UserId)
 	local padText = if myRoom.padIndex then (" | PAD " .. tostring(myRoom.padIndex)) else ""
+	local codeText = if myRoom.privacy == "Private" then ("PRIVATE CODE: " .. myRoom.code .. "  |  ") else ""
 	local roomHeader = Instance.new("TextLabel")
 	roomHeader.Size = UDim2.new(1, 0, 0, 32)
 	roomHeader.BackgroundTransparency = 1
 	roomHeader.TextXAlignment = Enum.TextXAlignment.Left
 	roomHeader.Text = string.format(
-		"CODE: %s  |  %s%s  |  %d/%d",
-		myRoom.code,
+		"%s%s SQUAD%s  |  %d/%d",
+		codeText,
 		string.upper(myRoom.privacy),
 		padText,
 		#myRoom.members,
@@ -470,7 +501,7 @@ local function renderMySquad()
 				Vector2.new(0, 0.5),
 				12
 			)
-			hostBadge.Text = "HOST"
+			hostBadge.Text = "LEADER"
 			hostBadge.TextColor3 = UITheme.Colors.Warning
 		end
 
@@ -542,11 +573,11 @@ local function renderMySquad()
 			})
 		end)
 	else
-		local canStart = allReady and myRoom.status == "Waiting"
+		local canStart = myRoom.status == "Waiting" and #myRoom.members >= 1
 		local launchBtn = UITheme.createButton(
 			footer,
 			"LaunchButton",
-			if myRoom.status == "Launching" then "LAUNCHING..." else "LAUNCH RUN",
+			if myRoom.status == "Launching" then "LAUNCHING..." else "START NOW",
 			UDim2.fromOffset(170, 42),
 			UDim2.fromScale(1, 0),
 			Vector2.new(1, 0),
@@ -568,14 +599,20 @@ local function refreshUI()
 
 	local myRoom = currentSync.myRoom
 	if myRoom and myRoom.padIndex and myRoom.countdownRemaining ~= nil and myRoom.status == "Waiting" then
+		local isLeader = (myRoom.hostUserId == localPlayer.UserId)
+		local prefix = if isLeader then "LEADER • " else ""
 		padBarLabel.Text = string.format(
-			"DEPARTURE PAD %d [%s] — LAUNCHING IN %ds",
+			"%sPAD %d (%d/%d) — %ds",
+			prefix,
 			myRoom.padIndex,
-			myRoom.code,
+			#myRoom.members,
+			myRoom.maxPlayers,
 			myRoom.countdownRemaining
 		)
+		padStartBtn.Visible = isLeader
 		padBar.Visible = true
 	else
+		padStartBtn.Visible = false
 		padBar.Visible = false
 	end
 

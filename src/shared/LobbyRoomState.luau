@@ -286,7 +286,7 @@ function LobbyRoomState.setReady(room: Room, userId: number, ready: boolean): (b
 	return true, nil
 end
 
-function LobbyRoomState.canLaunch(room: Room, actorId: number?): (boolean, string?)
+function LobbyRoomState.canLaunch(room: Room, actorId: number?, allowUnready: boolean?): (boolean, string?)
 	if room.status ~= "Waiting" then
 		return false, "SquadLocked"
 	end
@@ -301,9 +301,11 @@ function LobbyRoomState.canLaunch(room: Room, actorId: number?): (boolean, strin
 		if actorId ~= room.hostUserId then
 			return false, "NotHost"
 		end
-		for _, member in room.members do
-			if not member.ready then
-				return false, "PlayersNotReady"
+		if allowUnready ~= true then
+			for _, member in room.members do
+				if not member.ready then
+					return false, "PlayersNotReady"
+				end
 			end
 		end
 	end
@@ -429,7 +431,7 @@ function LobbyRoomState.toPublicSummary(room: Room): PublicSummary
 		code = room.code,
 		hostUserId = room.hostUserId,
 		hostName = hostName,
-		title = hostName .. "'s Squad [" .. room.code .. "]",
+		title = hostName .. "'s Squad",
 		privacy = room.privacy,
 		memberCount = #room.members,
 		maxPlayers = room.maxPlayers,
