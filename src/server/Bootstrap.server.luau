@@ -6,6 +6,8 @@ local Workspace = game:GetService("Workspace")
 local shared = ReplicatedStorage:WaitForChild("FNABKShared")
 local config = require(shared:WaitForChild("GameConfig"))
 local HostIdentity = require(script.Parent:WaitForChild("HostIdentity"))
+local SurvivalLobbyBridge = require(script.Parent:WaitForChild("SurvivalLobbyBridge"))
+local startupTicket = SurvivalLobbyBridge.ResolveStartupTicket(config)
 local Players = game:GetService("Players")
 local admitted: { [Player]: boolean } = {}
 local function admit(player: Player)
@@ -13,8 +15,11 @@ local function admit(player: Player)
 	local count = 0
 	local ownerPresent = false
 	for member in pairs(admitted) do count += 1; if member.UserId == game.PrivateServerOwnerId then ownerPresent = true end end
-	if not HostIdentity.canAdmit(count, config.maxPlayers, player.UserId, game.PrivateServerOwnerId, ownerPresent) then
-		player:Kick("This run is full or the remaining place is reserved for its host.")
+	if not SurvivalLobbyBridge.CanAdmit(startupTicket, player, count, config.maxPlayers, ownerPresent) then
+		local reason = if startupTicket ~= nil
+			then "This squad run is locked, full, or has already ended."
+			else "This run is full or the remaining place is reserved for its host."
+		player:Kick(reason)
 		return
 	end
 	admitted[player] = true
@@ -83,6 +88,13 @@ rescueObjectives.Start(campus, signal)
 local phase = ReplicatedStorage.FNABKRoundState:WaitForChild("SurvivalPhase") :: StringValue
 local depart, isAboard = helicopterService.Start(campus, phase, finish)
 phase.Changed:Connect(function() if phase.Value == "Departed" then depart() end end)
+local lobbyBridge = SurvivalLobbyBridge.Start(config, startupTicket)
+local roundStatus = ReplicatedStorage.FNABKRoundState:WaitForChild("RoundStatus") :: StringValue
+roundStatus.Changed:Connect(function()
+	if roundStatus.Value == "Won" or roundStatus.Value == "Lost" then
+		lobbyBridge.MarkEnded()
+	end
+end)
 baseService.Start(campus)
 local onRespawn: (Player, Vector3) -> () = function() end
 local playerLife = playerLifeService.Start(config, function(player, position) onRespawn(player, position) end, isAboard)

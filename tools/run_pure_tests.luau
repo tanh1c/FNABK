@@ -39,6 +39,7 @@ local CHECKS = {
 	"HostIdentity",
 	"Inventory",
 	"InventorySnapshot",
+	"LobbyRoomState",
 	"MapBounds",
 	"MapFootprintCodec",
 	"Needs",

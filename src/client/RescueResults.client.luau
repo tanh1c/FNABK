@@ -2,9 +2,12 @@
 -- Group rescue & round-loss result display (SURV-11); the server supplies RescueResults or RoundLossReason.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 
-local UITheme = require(ReplicatedStorage:WaitForChild("FNABKShared"):WaitForChild("UITheme"))
+local sharedFolder = ReplicatedStorage:WaitForChild("FNABKShared")
+local UITheme = require(sharedFolder:WaitForChild("UITheme"))
+local GameConfig = require(sharedFolder:WaitForChild("GameConfig"))
 local state = ReplicatedStorage:WaitForChild("FNABKRoundState")
 local roundStatus = state:WaitForChild("RoundStatus") :: StringValue
 
@@ -41,8 +44,8 @@ local returnToMenuButton = UITheme.createButton(
 	panel,
 	"ReturnToMenu",
 	"RETURN TO MENU",
-	UDim2.fromOffset(170, 34),
-	UDim2.new(0.5, -92, 1, 0),
+	UDim2.fromOffset(148, 34),
+	UDim2.new(0.5, -138, 1, 0),
 	Vector2.new(0.5, 1),
 	UITheme.Colors.Accent
 )
@@ -52,12 +55,53 @@ returnToMenuButton.Activated:Connect(function()
 	Players.LocalPlayer:SetAttribute("FNABKShowMenu", true)
 end)
 
+local returnToLobbyButton = UITheme.createButton(
+	panel,
+	"ReturnToLobby",
+	"RETURN TO LOBBY",
+	UDim2.fromOffset(148, 34),
+	UDim2.new(0.5, 16, 1, 0),
+	Vector2.new(0.5, 1),
+	UITheme.Colors.SurfaceAlt
+)
+
+local function getLobbyPlaceId(): number
+	local raw = (GameConfig :: any).lobbyPlaceId
+	if type(raw) == "number" and raw == raw and math.abs(raw) ~= math.huge and raw > 0 then
+		return math.floor(raw)
+	end
+	return 0
+end
+
+local resetLobbyLabelSerial = 0
+returnToLobbyButton.Activated:Connect(function()
+	playUIClick()
+	local remotes = ReplicatedStorage:FindFirstChild("FNABKRemotes")
+	local returnRemote = if remotes then remotes:FindFirstChild("ReturnToLobby") else nil
+	if returnRemote and returnRemote:IsA("RemoteEvent") then
+		returnRemote:FireServer()
+	end
+	local lobbyPlaceId = getLobbyPlaceId()
+	if not RunService:IsStudio() and lobbyPlaceId > 0 then
+		returnToLobbyButton.Text = "TELEPORTING..."
+	else
+		returnToLobbyButton.Text = "LOBBY (OFFLINE)"
+		resetLobbyLabelSerial += 1
+		local token = resetLobbyLabelSerial
+		task.delay(2, function()
+			if resetLobbyLabelSerial == token then
+				returnToLobbyButton.Text = "RETURN TO LOBBY"
+			end
+		end)
+	end
+end)
+
 local closeButton = UITheme.createButton(
 	panel,
 	"CloseResults",
 	"CLOSE",
-	UDim2.fromOffset(120, 34),
-	UDim2.new(0.5, 72, 1, 0),
+	UDim2.fromOffset(100, 34),
+	UDim2.new(0.5, 146, 1, 0),
 	Vector2.new(0.5, 1),
 	UITheme.Colors.SurfaceAlt
 )

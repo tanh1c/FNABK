@@ -73,6 +73,7 @@ try {
             'selene.toml',
             'default.project.json',
             'campus-tools.project.json',
+            'lobby.project.json',
             'docs/GDD.md',
             'docs/ACCEPTANCE.md',
             'docs/ARCHITECTURE.md',
@@ -92,7 +93,8 @@ try {
             }
         }
 
-        foreach ($JsonFile in @('default.project.json', 'campus-tools.project.json')) {
+        $JsonFiles = @('default.project.json', 'campus-tools.project.json', 'lobby.project.json')
+        foreach ($JsonFile in $JsonFiles) {
             $null = Get-Content -LiteralPath $JsonFile -Raw -Encoding UTF8 | ConvertFrom-Json
         }
 
@@ -112,7 +114,7 @@ try {
             }
         }
 
-        Write-Host "Verified $($RequiredFiles.Count) required files, 2 JSON manifests, SURV-01..SURV-13, and 7 AI states."
+        Write-Host "Verified $($RequiredFiles.Count) required files, $($JsonFiles.Count) JSON manifests, SURV-01..SURV-13, and 7 AI states."
     }
 
     # Step 2: External URL scan on src/
@@ -138,6 +140,9 @@ try {
         & rojo build campus-tools.project.json -o build/FNABK_CampusTools.rbxl
         if ($LASTEXITCODE -ne 0) { throw "rojo build campus-tools.project.json failed with exit code $LASTEXITCODE" }
 
+        & rojo build lobby.project.json -o build/FNABK_Lobby.rbxl
+        if ($LASTEXITCODE -ne 0) { throw "rojo build lobby.project.json failed with exit code $LASTEXITCODE" }
+
         & rojo sourcemap default.project.json -o build/sourcemap.json
         if ($LASTEXITCODE -ne 0) { throw "rojo sourcemap default.project.json failed with exit code $LASTEXITCODE" }
     }
@@ -154,7 +159,8 @@ try {
             src/shared/AnimationCurves.luau `
             src/shared/AssetSanitizerRules.luau `
             src/shared/MapFootprintCodec.luau `
-            src/shared/EncounterBalance.luau
+            src/shared/EncounterBalance.luau `
+            src/shared/LobbyRoomState.luau
         if ($LASTEXITCODE -ne 0) { throw "luau-lsp analyze failed with exit code $LASTEXITCODE" }
     }
 

@@ -2,12 +2,15 @@
 -- Main Menu, Briefing, Audio/Accessibility Settings, and Controls summary (DisplayOrder = 30).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
-local UITheme = require(ReplicatedStorage:WaitForChild("FNABKShared"):WaitForChild("UITheme"))
-local AudioCatalog = require(ReplicatedStorage:WaitForChild("FNABKShared"):WaitForChild("AudioCatalog"))
+local sharedFolder = ReplicatedStorage:WaitForChild("FNABKShared")
+local UITheme = require(sharedFolder:WaitForChild("UITheme"))
+local AudioCatalog = require(sharedFolder:WaitForChild("AudioCatalog"))
+local GameConfig = require(sharedFolder:WaitForChild("GameConfig"))
 
 local localPlayer = Players.LocalPlayer
 local roundState = ReplicatedStorage:FindFirstChild("FNABKRoundState")
@@ -84,15 +87,55 @@ UITheme.attachResponsiveScale(card)
 card.Parent = backdrop
 
 -- Header
+local DEFAULT_TACTICAL_TAG = "SECTOR: HCMUT CAMPUS  •  5-DAY EXTRACTION PROTOCOL"
 local tacticalTag = Instance.new("TextLabel")
 tacticalTag.Name = "TacticalTag"
 tacticalTag.Position = UDim2.fromOffset(0, 0)
 tacticalTag.Size = UDim2.new(1, -96, 0, 12)
 tacticalTag.BackgroundTransparency = 1
-tacticalTag.Text = "SECTOR: HCMUT CAMPUS  •  5-DAY EXTRACTION PROTOCOL"
+tacticalTag.Text = DEFAULT_TACTICAL_TAG
 tacticalTag.TextXAlignment = Enum.TextXAlignment.Left
 UITheme.styleText(tacticalTag, 10, UITheme.Colors.AccentGlow)
 tacticalTag.Parent = card
+
+local function updateTacticalTag(stateFolder: Instance?)
+	local roomCodeVal = if stateFolder then stateFolder:FindFirstChild("RoomCode") else nil
+	if roomCodeVal and roomCodeVal:IsA("StringValue") and roomCodeVal.Value ~= "" then
+		tacticalTag.Text = string.format("SECTOR: HCMUT CAMPUS  •  ROOM: %s [LOCKED]", roomCodeVal.Value)
+	else
+		tacticalTag.Text = DEFAULT_TACTICAL_TAG
+	end
+end
+
+local watchedRoomCode: StringValue? = nil
+local function bindRoundStateTag(stateFolder: Instance)
+	updateTacticalTag(stateFolder)
+	local function attachRoomCode(child: Instance)
+		if child.Name == "RoomCode" and child:IsA("StringValue") and watchedRoomCode ~= child then
+			watchedRoomCode = child
+			child.Changed:Connect(function()
+				updateTacticalTag(stateFolder)
+			end)
+			updateTacticalTag(stateFolder)
+		end
+	end
+	stateFolder.ChildAdded:Connect(attachRoomCode)
+	for _, child in ipairs(stateFolder:GetChildren()) do
+		attachRoomCode(child)
+	end
+end
+
+if roundState then
+	bindRoundStateTag(roundState)
+else
+	ReplicatedStorage.ChildAdded:Connect(function(child: Instance)
+		if child.Name == "FNABKRoundState" then
+			roundState = child
+			roundStatus = child:FindFirstChild("RoundStatus")
+			bindRoundStateTag(child)
+		end
+	end)
+end
 
 local titleLabel = Instance.new("TextLabel")
 titleLabel.Name = "Title"
@@ -270,11 +313,52 @@ local primaryCtaButton = UITheme.createButton(
 	briefingPage,
 	"PrimaryCTA",
 	"PLAY / ENTER CAMPUS",
-	UDim2.fromOffset(250, 38),
-	UDim2.new(0.5, 0, 1, 0),
+	UDim2.fromOffset(230, 38),
+	UDim2.new(0.5, -98, 1, 0),
 	Vector2.new(0.5, 1),
 	UITheme.Colors.Accent
 )
+
+local returnToLobbyButton = UITheme.createButton(
+	briefingPage,
+	"ReturnToLobby",
+	"RETURN TO LOBBY",
+	UDim2.fromOffset(180, 38),
+	UDim2.new(0.5, 115, 1, 0),
+	Vector2.new(0.5, 1),
+	UITheme.Colors.SurfaceAlt
+)
+
+local function getLobbyPlaceId(): number
+	local raw = (GameConfig :: any).lobbyPlaceId
+	if type(raw) == "number" and raw == raw and math.abs(raw) ~= math.huge and raw > 0 then
+		return math.floor(raw)
+	end
+	return 0
+end
+
+local resetLobbyLabelSerial = 0
+returnToLobbyButton.Activated:Connect(function()
+	playUISound("UIClick")
+	local remotes = ReplicatedStorage:FindFirstChild("FNABKRemotes")
+	local returnRemote = if remotes then remotes:FindFirstChild("ReturnToLobby") else nil
+	if returnRemote and returnRemote:IsA("RemoteEvent") then
+		returnRemote:FireServer()
+	end
+	local lobbyPlaceId = getLobbyPlaceId()
+	if not RunService:IsStudio() and lobbyPlaceId > 0 then
+		returnToLobbyButton.Text = "TELEPORTING..."
+	else
+		returnToLobbyButton.Text = "LOBBY (STUDIO)"
+		resetLobbyLabelSerial += 1
+		local token = resetLobbyLabelSerial
+		task.delay(2, function()
+			if resetLobbyLabelSerial == token then
+				returnToLobbyButton.Text = "RETURN TO LOBBY"
+			end
+		end)
+	end
+end)
 
 -- 2) AUDIO & SETTINGS TAB
 local settingsPage = tabPages["AUDIO & SETTINGS"]

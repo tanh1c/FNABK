@@ -76,5 +76,13 @@ local GameConfig = {
     campusEncounterMinBaseDistance = 55,
     campusEncounterMaxActiveDay = 6,
     campusEncounterMaxActiveNight = 10,
+    -- Sprint 14 lobby matchmaking and place teleport knobs.
+    lobbyPlaceId = 0,
+    survivalPlaceId = 0,
+    lobbyMaxPlayers = 24,
+    lobbyPadCount = 4,
+    lobbyPadCountdownSeconds = 15,
+    lobbyAllowJoinInProgress = false,
+    lobbyTicketTtlSeconds = 3600,
 }
 return table.freeze(GameConfig)

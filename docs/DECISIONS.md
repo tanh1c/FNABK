@@ -337,3 +337,14 @@
   - `src/server/{CampusEncounterService,Bootstrap.server,WaveService}.luau`: Added `CampusEncounterService` for exterior/courtyard `ListeningCreature` and `PatrolMachine` encounters (respecting Gate 1, player, and Day `ActiveBase` exclusion zones) and relaxed `WaveService.spawnPosition` (`<= 10` stud Y delta, 48 attempts across 4 rings with `0.25s` retry/fallback).
   - `tools/Verify-ReleaseReadiness.ps1`, `.github/workflows/validate.yml`, `docs/ARCHITECTURE.md`, & `docs/DECISIONS.md`: Registered `src/shared/EncounterBalance.luau` in `luau-lsp analyze --platform=standard` checks and documented `CR-030`.
 - Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
+
+## CR-031 — Sprint 14: Multi-Place Central Lobby Hub & Locked-Roster Run Tickets
+
+- Date: 2026-12-03
+- Context: Players needed a 24-player Central Lobby Hub Start Place (`FNABK-Lobby`) to form 1–4 player squads before launching into isolated 4-player Survival sub-place servers (`FNABK`), with server-to-server roster locking (`lobbyAllowJoinInProgress = false`), safe Studio Dry-Run fallback when Place IDs are unconfigured or running in Studio, and a `ReturnToLobby` flow from Briefing/Results UI.
+- Changes:
+  - `lobby.project.json`, `LobbyCourtyardBuilder`, `LobbyRoomService`, & `LobbyUI`: Added the separate Central Lobby Hub Rojo manifest and server/client lobby courtyard, room creation/join/ready state, and squad launch flow.
+  - `src/shared/LobbyRoomState.luau`: Added pure-Luau room state, ticket validation (`isValidTicket`), and locked-roster admission rules (`canAdmitToLaunchedRun`).
+  - `SurvivalLobbyBridge`, `src/server/Bootstrap.server.luau`, `src/client/MainMenu.client.luau`, & `src/client/RescueResults.client.luau`: Added `MemoryStoreService` `FNABK_RunTickets` server-to-server validation, `lobbyAllowJoinInProgress = false` locked-roster enforcement, `FNABKRoundState` (`HostUserId`, `RoomCode`, `SquadLocked`), `ReturnToLobby` remote + UI buttons, and Studio Dry-Run fallback.
+  - `tools/Verify-ReleaseReadiness.ps1`, `.github/workflows/validate.yml`, `docs/LOBBY_SETUP.md`, `docs/ARCHITECTURE.md`, & `docs/DECISIONS.md`: Added `lobby.project.json` validation/build and `src/shared/LobbyRoomState.luau` `luau-lsp` analysis to pre-flight and CI checks, created the multi-place setup guide, and documented `CR-031` (leaving `docs/ACCEPTANCE.md` `SURV-01..SURV-13` as `NOT TESTED`).
+- Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
