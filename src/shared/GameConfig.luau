@@ -77,8 +77,8 @@ local GameConfig = {
     campusEncounterMaxActiveDay = 6,
     campusEncounterMaxActiveNight = 10,
     -- Sprint 14 lobby matchmaking and place teleport knobs.
-    lobbyPlaceId = 0,
-    survivalPlaceId = 0,
+    lobbyPlaceId = 118537383942519,
+    survivalPlaceId = 95422838502727,
     lobbyMaxPlayers = 24,
     lobbyPadCount = 4,
     lobbyPadCountdownSeconds = 15,
