@@ -83,13 +83,135 @@ if player.Character then
 	watch(player.Character)
 end
 
+local function isNpcModel(model: Model): boolean
+	local npcType = model:GetAttribute("NPCType")
+	return npcType == "Mimic" or npcType == "Student" or npcType == "Creature" or npcType == "Machine"
+end
+
+local function isLivingPlayerCharacter(otherPlayer: Player): boolean
+	if otherPlayer == player then
+		return false
+	end
+	local character = otherPlayer.Character
+	if not character then
+		return false
+	end
+	if otherPlayer:GetAttribute("FNABKDowned") == true
+		or otherPlayer:GetAttribute("FNABKEliminated") == true
+		or character:GetAttribute("FNABKDowned") == true
+		or character:GetAttribute("FNABKEliminated") == true then
+		return false
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	return humanoid ~= nil and humanoid.Health > 0
+end
+
+local function collectAimFilters(character: Model?): ({ Instance }, { Instance })
+	local worldExclude: { Instance } = {}
+	local seenExclude: { [Instance]: boolean } = {}
+	local livingTargets: { Instance } = {}
+
+	local function addExclude(inst: Instance?)
+		if inst and not seenExclude[inst] then
+			seenExclude[inst] = true
+			table.insert(worldExclude, inst)
+		end
+	end
+
+	addExclude(character)
+	addExclude(Workspace:FindFirstChild("FNABKBaseClaimPoints"))
+
+	for _, otherPlayer in ipairs(Players:GetPlayers()) do
+		local otherChar = otherPlayer.Character
+		if otherChar then
+			addExclude(otherChar)
+			if isLivingPlayerCharacter(otherPlayer) then
+				table.insert(livingTargets, otherChar)
+			end
+		end
+	end
+
+	local function scanContainer(container: Instance?)
+		if not container then
+			return
+		end
+		for _, descendant in ipairs(container:GetDescendants()) do
+			if descendant:IsA("Model") and isNpcModel(descendant) then
+				addExclude(descendant)
+				if descendant:GetAttribute("MimicState") ~= "Defeated"
+					and descendant:GetAttribute("EnemyState") ~= "Defeated" then
+					table.insert(livingTargets, descendant)
+				end
+			end
+		end
+	end
+
+	scanContainer(Workspace:FindFirstChild("FNABKGraybox"))
+	scanContainer(Workspace:FindFirstChild("FNABKWaveEnemies"))
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child:IsA("Model") and isNpcModel(child) then
+			addExclude(child)
+			if child:GetAttribute("MimicState") ~= "Defeated"
+				and child:GetAttribute("EnemyState") ~= "Defeated" then
+				table.insert(livingTargets, child)
+			end
+		end
+	end
+
+	return worldExclude, livingTargets
+end
+
+local function computeFireDirection(camera: Camera, character: Model): Vector3
+	local aimScreen = if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+		then camera.ViewportSize * 0.5
+		else UserInputService:GetMouseLocation()
+	local unitRay = camera:ViewportPointToRay(aimScreen.X, aimScreen.Y)
+	local maxRange = 300
+
+	local worldExclude, livingTargets = collectAimFilters(character)
+
+	local worldParams = RaycastParams.new()
+	worldParams.FilterType = Enum.RaycastFilterType.Exclude
+	worldParams.FilterDescendantsInstances = worldExclude
+	worldParams.RespectCanCollide = true
+	worldParams.IgnoreWater = true
+	local worldHit = Workspace:Raycast(unitRay.Origin, unitRay.Direction * maxRange, worldParams)
+	local worldDist = if worldHit then worldHit.Distance else maxRange
+
+	local hitboxHit: RaycastResult? = nil
+	if #livingTargets > 0 then
+		local hitboxParams = RaycastParams.new()
+		hitboxParams.FilterType = Enum.RaycastFilterType.Include
+		hitboxParams.FilterDescendantsInstances = livingTargets
+		hitboxParams.RespectCanCollide = false
+		hitboxParams.IgnoreWater = true
+		hitboxHit = Workspace:Raycast(unitRay.Origin, unitRay.Direction * maxRange, hitboxParams)
+	end
+
+	local aimPoint = if hitboxHit and hitboxHit.Distance <= worldDist
+		then hitboxHit.Position
+		elseif worldHit then worldHit.Position
+		else unitRay.Origin + unitRay.Direction * maxRange
+
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		local muzzleOrigin = root.Position + Vector3.new(0, 1.5, 0)
+		local delta = aimPoint - muzzleOrigin
+		if delta.Magnitude >= 0.5 and delta:Dot(unitRay.Direction) > 0 then
+			return delta.Unit
+		end
+	end
+
+	return unitRay.Direction
+end
+
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
 		return
 	end
 	local character = player.Character
 	local tool = character and equipped(character)
-	if not tool then
+	if not tool or not character then
 		return
 	end
 	if input.KeyCode == Enum.KeyCode.R then
@@ -100,8 +222,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		repeat
 			local camera = Workspace.CurrentCamera
 			if camera then
-				local mouse = UserInputService:GetMouseLocation()
-				remote:FireServer("Fire", camera:ViewportPointToRay(mouse.X, mouse.Y).Direction)
+				remote:FireServer("Fire", computeFireDirection(camera, character))
 			end
 			if tool.Name ~= "Rifle" then
 				break

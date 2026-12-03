@@ -45,8 +45,7 @@ local baseService = require(server:WaitForChild("BaseService"))
 local rescueObjectives = require(server:WaitForChild("RescueObjectives"))
 local helicopterService = require(server:WaitForChild("HelicopterService"))
 local waveService = require(server:WaitForChild("WaveService"))
-local ambushCreature = require(server:WaitForChild("AmbushCreature"))
-local patrolMachine = require(server:WaitForChild("PatrolMachine"))
+local campusEncounterService = require(server:WaitForChild("CampusEncounterService"))
 local survivorHelp = require(server:WaitForChild("SurvivorHelp"))
 
 local campus = Workspace:FindFirstChild("FNABK_Campus_PixelBuildings_PhaseC_v6")
@@ -100,43 +99,6 @@ suppliesCapture.Name, suppliesCapture.Parent = "PartialSuppliesSnapshot", script
 suppliesCapture.OnInvoke = snapshotSupplies
 objectiveHintService.Start(config)
 mimicController.Start(mimic, config, playerLife.ApplyDamage, gunshot)
--- ponytail: one early-route encounter; replace after encounter placement review.
-local spawn = map:FindFirstChild("PlayerSpawn")
-if spawn and spawn:IsA("BasePart") then
-	local params = RaycastParams.new()
-	params.RespectCanCollide = true
-	local inward = spawn.CFrame.LookVector
-	local right = spawn.CFrame.RightVector
-	for _, offset in ipairs({
-		inward * 115 + right * 30,
-		inward * 115 - right * 30,
-		inward * 130,
-	}) do
-		local hit = Workspace:Raycast(spawn.Position + offset + Vector3.new(0, 10, 0), Vector3.new(0, -30, 0), params)
-		if not hit or not hit.Instance:IsDescendantOf(campus) then continue end
-		local position = hit.Position + Vector3.new(0, 1.6, 0)
-		local overlap = OverlapParams.new()
-		overlap.RespectCanCollide = true
-		if #Workspace:GetPartBoundsInBox(CFrame.new(position), Vector3.new(2, 3, 2), overlap) == 0 then
-			ambushCreature.Start(map, position, playerLife.ApplyDamage, gunshot, ReplicatedStorage.FNABKRemotes.WaveNotice, ReplicatedStorage.FNABKRoundState.RoundStatus)
-			break
-		end
-	end
-	for _, offset in ipairs({
-		inward * 140,
-		inward * 125 - right * 45,
-		inward * 125 + right * 45,
-	}) do
-		local machineHit = Workspace:Raycast(spawn.Position + offset + Vector3.new(0, 10, 0), Vector3.new(0, -30, 0), params)
-		if not machineHit or not machineHit.Instance:IsDescendantOf(campus) then continue end
-		local position = machineHit.Position + Vector3.new(0, 2.1, 0)
-		local overlap = OverlapParams.new()
-		overlap.RespectCanCollide = true
-		if #Workspace:GetPartBoundsInBox(CFrame.new(position), Vector3.new(2, 4, 2), overlap) == 0 then
-			patrolMachine.Start(map, position, playerLife.ApplyDamage, gunshot, ReplicatedStorage.FNABKRemotes.WaveNotice, ReplicatedStorage.FNABKRoundState.RoundStatus)
-			break
-		end
-	end
-end
+campusEncounterService.Start(map, campus, config, playerLife.ApplyDamage, gunshot)
 
 print(string.format("[FNABK] Campus v6 ready; survival loop active (legacyA01=%s)", tostring(config.enableLegacyA01Missions)))

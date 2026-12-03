@@ -33,6 +33,7 @@ local CHECKS = {
 	"Barricade",
 	"BaseProposal",
 	"ClockSnapshot",
+	"EncounterBalance",
 	"EnemyPresentationConfig",
 	"Firearm",
 	"HostIdentity",

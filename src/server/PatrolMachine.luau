@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local PathfindingService = game:GetService("PathfindingService")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
+local EnemyHitbox = require(script.Parent:WaitForChild("EnemyHitbox"))
 local Machine = {}
 
 function Machine.Start(map: Folder, position: Vector3, damage: (Player, number) -> number?, gunshot: BindableEvent, notice: RemoteEvent, status: StringValue): Model
@@ -13,8 +14,9 @@ function Machine.Start(map: Folder, position: Vector3, damage: (Player, number) 
 	model:SetAttribute("EnemyMaxHealth", 90)
 	model:SetAttribute("EnemyHealth", 90)
 	model:SetAttribute("EnemyState", "Patrol")
-	root.Name, root.Size, root.Anchored, root.CanCollide = "Root", Vector3.new(2, 4, 2), true, false
+	root.Name, root.Anchored = "Root", true
 	root.Position, root.Color, root.Parent = position, Color3.fromRGB(80, 92, 90), model
+	EnemyHitbox.apply(root, "PatrolMachine")
 	model.PrimaryPart, model.Parent = root, map
 	local gallery = ServerStorage:FindFirstChild("FNABK_Marketplace_Roster_Gallery_20261104")
 	local robots = gallery and gallery:FindFirstChild("RobotPreviews_20261104")
@@ -80,6 +82,7 @@ function Machine.Start(map: Folder, position: Vector3, damage: (Player, number) 
 					local facing = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 					local ray = RaycastParams.new()
 					ray.FilterType, ray.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { model, character }
+					ray.RespectCanCollide = true
 					local visible = not Workspace:Raycast(root.Position, delta, ray)
 					local cone = lamp.Enabled and delta.Magnitude <= 30 and (flat.Magnitude < .01 or facing.Unit:Dot(flat.Unit) >= math.cos(math.rad(30)))
 					if visible and cone then sight[player] = sight[player] or now else sight[player] = nil end
@@ -108,6 +111,7 @@ function Machine.Start(map: Folder, position: Vector3, damage: (Player, number) 
 				local targetRoot = best.Character and best.Character:FindFirstChild("HumanoidRootPart")
 				local ray = RaycastParams.new()
 				ray.FilterType, ray.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { model, best.Character }
+				ray.RespectCanCollide = true
 				if targetRoot and targetRoot:IsA("BasePart") and not Workspace:Raycast(root.Position, targetRoot.Position - root.Position, ray) then
 					damage(best, 18)
 					model:SetAttribute("EnemyAttackSeq", (tonumber(model:GetAttribute("EnemyAttackSeq")) or 0) + 1)
@@ -119,6 +123,7 @@ function Machine.Start(map: Folder, position: Vector3, damage: (Player, number) 
 				local step = delta.Unit * math.min(delta.Magnitude, 9 * elapsed)
 				local ray = RaycastParams.new()
 				ray.FilterType, ray.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { model }
+				ray.RespectCanCollide = true
 				if not Workspace:Raycast(root.Position, step + delta.Unit, ray) then
 					model:PivotTo(CFrame.lookAt(root.Position + step, root.Position + step + delta.Unit))
 				else

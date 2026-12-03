@@ -325,3 +325,15 @@
   - `src/client/Minimap.client.luau`, `src/client/Pistol.client.luau`, & `src/client/Bootstrap.client.luau`: Added bottom-right Night Watch `FNABKMinimap` (`DisplayOrder = 8`, `[N]` toggle, `VIEW_RADIUS = 220` studs, `MapFootprintCodec` streaming-safe campus/helipad/Gate 1/objective dots, and teammate markers with `FNABKMapPos` fallback and zero enemy plotting per `SURV-06`), docked `AmmoStatus` above the minimap via `FNABKMinimapVisible`, and added `{ "N", "Toggle Minimap" }` to `KEYBIND_ROWS` (`controlsOverlay` height `534`).
   - `docs/ARCHITECTURE.md` & `docs/DECISIONS.md`: Recorded Sprint 12 (`CR-029`) additions.
 - Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.
+
+## CR-030 — Sprint 13: EnemyHitbox Silhouettes, 2-Phase Aim/Combat Raycasting & Campus Encounter Spawner
+
+- Date: 2026-12-03
+- Context: Enemy `Root` hitboxes needed silhouette-matched sizing and defeat query cleanup (`CanQuery = false`), combat and firearm raycasts needed a 2-phase `RespectCanCollide` split to prevent non-collidable `Root` hitboxes or decorative geometry from skewing hits, 3rd-person aiming needed `LockCenter` parallax convergence, campus exterior/courtyard encounters needed active `ListeningCreature`/`PatrolMachine` population (`GDD.md` §4.2/§5.4), and `WaveService.spawnPosition` needed relaxed elevation/ring search to avoid dropping wave spawns on sloped campus terrain.
+- Changes:
+  - `src/shared/GameConfig.luau`, `src/shared/EncounterBalance.luau`, `tests/EncounterBalance.check.luau`, & `tools/run_pure_tests.luau`: Added pure-Luau campus encounter tuning constants (`campusEncounterIntervalSeconds`, `campusEncounterMinPlayerDistance`, `campusEncounterMinGateDistance`, `campusEncounterMinBaseDistance`, `campusEncounterMaxActiveDay`, `campusEncounterMaxActiveNight`) and pure-Luau encounter scaling/zone/safety helpers.
+  - `src/server/EnemyHitbox.luau` & enemy/wave services: Added silhouette-matched `Root` hitboxes and set `CanQuery = false` on defeat so fallen enemies do not block subsequent shots or swings.
+  - `src/server/{CombatService,FirearmService,UVService,ScannerService}.luau` & client aim scripts: Implemented 2-phase combat/firearm raycasting (`RespectCanCollide` split between world occlusion and living NPC/player hitboxes) and `LockCenter` + 3rd-person aim parallax fix.
+  - `src/server/{CampusEncounterService,Bootstrap.server,WaveService}.luau`: Added `CampusEncounterService` for exterior/courtyard `ListeningCreature` and `PatrolMachine` encounters (respecting Gate 1, player, and Day `ActiveBase` exclusion zones) and relaxed `WaveService.spawnPosition` (`<= 10` stud Y delta, 48 attempts across 4 rings with `0.25s` retry/fallback).
+  - `tools/Verify-ReleaseReadiness.ps1`, `.github/workflows/validate.yml`, `docs/ARCHITECTURE.md`, & `docs/DECISIONS.md`: Registered `src/shared/EncounterBalance.luau` in `luau-lsp analyze --platform=standard` checks and documented `CR-030`.
+- Approval decision: Pending student-team and CO3045 instructor review; no course or team approval is implied.

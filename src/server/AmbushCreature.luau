@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local PathfindingService = game:GetService("PathfindingService")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
+local EnemyHitbox = require(script.Parent:WaitForChild("EnemyHitbox"))
 local Creature = {}
 
 function Creature.Start(map: Folder, position: Vector3, damage: (Player, number) -> number?, gunshot: BindableEvent, notice: RemoteEvent, status: StringValue): Model
@@ -14,9 +15,10 @@ function Creature.Start(map: Folder, position: Vector3, damage: (Player, number)
 	enemy:SetAttribute("EnemyHealth", 60)
 	enemy:SetAttribute("EnemyState", "Hidden")
 	local root = Instance.new("Part")
-	root.Name, root.Size, root.Anchored = "Root", Vector3.new(2, 3, 2), true
+	root.Name, root.Anchored = "Root", true
 	root.Color, root.Material = Color3.fromRGB(71, 84, 60), Enum.Material.Slate
-	root.CanCollide, root.Position, root.Parent = false, position, enemy
+	root.Position, root.Parent = position, enemy
+	EnemyHitbox.apply(root, "AmbushCreature")
 	enemy.PrimaryPart, enemy.Parent = root, map
 	local gallery = ServerStorage:FindFirstChild("FNABK_Marketplace_Roster_Gallery_20261104")
 	local display = gallery and (
@@ -89,6 +91,7 @@ function Creature.Start(map: Folder, position: Vector3, damage: (Player, number)
 					local range = if player:GetAttribute("FNABKCrouching") == true then 5 elseif humanoid.WalkSpeed > 12 and speed > 12 then 24 else 12
 					local params = RaycastParams.new()
 					params.FilterType, params.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { enemy, character }
+					params.RespectCanCollide = true
 					local visible = heard ~= nil and now - heardAt < 6 and distance <= 20 and not Workspace:Raycast(root.Position, part.Position - root.Position, params)
 					if ((speed >= 1 and distance <= range) or visible) and distance < bestDistance then best, bestDistance = player, distance end
 				end
@@ -109,6 +112,7 @@ function Creature.Start(map: Folder, position: Vector3, damage: (Player, number)
 				local distance = if part and part:IsA("BasePart") then (part.Position - root.Position).Magnitude else math.huge
 				local ray = RaycastParams.new()
 				ray.FilterType, ray.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { enemy, target and target.Character }
+				ray.RespectCanCollide = true
 				local visible = part and part:IsA("BasePart") and not Workspace:Raycast(root.Position, part.Position - root.Position, ray)
 				if target and distance < 4 and visible and now >= attackAt then
 					if windupUntil == 0 or windupTarget ~= target then
@@ -130,6 +134,7 @@ function Creature.Start(map: Folder, position: Vector3, damage: (Player, number)
 					local step = offset.Unit * math.min(16 * elapsed, offset.Magnitude)
 					local params = RaycastParams.new()
 					params.FilterType, params.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { enemy }
+					params.RespectCanCollide = true
 					if not Workspace:Raycast(root.Position, step + offset.Unit, params) then
 						enemy:PivotTo(CFrame.lookAt(root.Position + step, root.Position + step + offset.Unit))
 					else

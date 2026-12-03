@@ -1,5 +1,6 @@
 --!strict
 -- SURV-07/08: shared server-owned enemy damage.
+local EnemyHitbox = require(script.Parent:WaitForChild("EnemyHitbox"))
 local EnemyHealth = {}
 function EnemyHealth.damage(target: Model, damage: number): number?
 	local kind = target:GetAttribute("NPCType")
@@ -11,7 +12,10 @@ function EnemyHealth.damage(target: Model, damage: number): number?
 	if typeof(health) ~= "number" or health <= 0 then return nil end
 	health = math.max(0, health - damage)
 	target:SetAttribute(healthKey, health)
-	if health == 0 then target:SetAttribute(stateKey, "Defeated") end
+	if health == 0 then
+		target:SetAttribute(stateKey, "Defeated")
+		EnemyHitbox.disableOnDefeat(target)
+	end
 	return health
 end
 return table.freeze(EnemyHealth)

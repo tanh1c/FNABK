@@ -1100,7 +1100,7 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 			local shudder2 = math.cos(now * 31 + entry.seed) * math.rad(7)
 			rootOffset = CFrame.new(shudder * 0.22, -0.18, 0) * CFrame.Angles(math.rad(10) + shudder * 0.5, shudder2, shudder * 0.8)
 		else
-			rootOffset = CFrame.new(0, crouchDrop + hopY, 0.25 * attackCoil - 1.2 * attackStrike)
+			rootOffset = CFrame.new(0, crouchDrop + hopY, 0.25 * attackCoil - 0.55 * attackStrike)
 				* CFrame.Angles(chasePitch + windupPitch + lungePitch, strideYaw + lungeYaw + tremor * bodyScale, strideRoll + tremor * 0.8)
 		end
 
@@ -1144,7 +1144,7 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 			local shudder = math.sin(now * 32 + entry.seed) * math.rad(7)
 			rootOffset = CFrame.new(shudder * 0.18, -0.14, 0) * CFrame.Angles(math.rad(6), shudder * 0.7, shudder)
 		else
-			rootOffset = CFrame.new(0, -stomp, 0.15 * attackCoil - 1.15 * attackStrike)
+			rootOffset = CFrame.new(0, -stomp, 0.15 * attackCoil - 0.55 * attackStrike)
 				* CFrame.Angles(chasePitch + lungePitch, strideYaw, strideRoll)
 		end
 
@@ -1236,7 +1236,7 @@ local function computePose(entry: TrackedNPC, dt: number, now: number): PoseSet
 			local lungePitch = math.rad(12 * attackCoil - 22 * attackStrike) * bodyScale
 			local hopY = (bob * 0.14 + strideHop * 0.2) * moveAlpha
 
-			rootOffset = CFrame.new(0, hopY, 0.2 * attackCoil - 0.95 * attackStrike)
+			rootOffset = CFrame.new(0, hopY, 0.2 * attackCoil - 0.55 * attackStrike)
 				* CFrame.Angles(chasePitch + lungePitch + revealPitch * 0.4, strideYaw + slashTwist * 0.35 + twitchYaw * bodyScale, strideRoll + twitchRoll * bodyScale)
 			joints.Waist = CFrame.Angles(
 				math.rad(hunch + breath * 1.6 - 16 * attackStrike) + revealPitch,

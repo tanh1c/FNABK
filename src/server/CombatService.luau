@@ -344,7 +344,61 @@ local function isFacing(playerRoot: BasePart, targetRoot: BasePart): boolean
 	return flatLook.Unit:Dot(flatOffset.Unit) >= FACING_DOT_MIN
 end
 
-local function hasLineOfSight(character: Model, playerRoot: BasePart, target: Model): boolean
+local function isKnownNpcType(npcType: unknown): boolean
+	return npcType == "Mimic" or npcType == "Student" or npcType == "Creature" or npcType == "Machine"
+end
+
+local function isDefeatedNpc(target: Model): boolean
+	return target:GetAttribute("MimicState") == "Defeated" or target:GetAttribute("EnemyState") == "Defeated"
+end
+
+local function isKnownNpc(target: Model, map: Folder): boolean
+	return target:IsDescendantOf(map)
+		and target.PrimaryPart ~= nil
+		and isKnownNpcType(target:GetAttribute("NPCType"))
+end
+
+-- Surface-adjusted distance from playerRoot to targetRoot's oriented bounding box.
+local function getSurfaceDistance(playerRoot: BasePart, targetRoot: BasePart): number
+	local localPos = targetRoot.CFrame:PointToObjectSpace(playerRoot.Position)
+	local half = targetRoot.Size * 0.5
+	local clamped = Vector3.new(
+		math.clamp(localPos.X, -half.X, half.X),
+		math.clamp(localPos.Y, -half.Y, half.Y),
+		math.clamp(localPos.Z, -half.Z, half.Z)
+	)
+	return (localPos - clamped).Magnitude
+end
+
+local function collectWorldExclusions(character: Model, target: Model, map: Folder?): { Instance }
+	local excluded: { Instance } = { character, target }
+	local seen: { [Instance]: boolean } = { [character] = true, [target] = true }
+	local claimPoints = Workspace:FindFirstChild("FNABKBaseClaimPoints")
+	if claimPoints then
+		table.insert(excluded, claimPoints)
+	end
+	for _, otherPlayer in ipairs(Players:GetPlayers()) do
+		local otherChar = otherPlayer.Character
+		if otherChar and not seen[otherChar] then
+			seen[otherChar] = true
+			table.insert(excluded, otherChar)
+		end
+	end
+	if map then
+		for _, descendant in ipairs(map:GetDescendants()) do
+			if descendant:IsA("Model") and not seen[descendant] and isKnownNpcType(descendant:GetAttribute("NPCType")) then
+				seen[descendant] = true
+				table.insert(excluded, descendant)
+			end
+		end
+	end
+	return excluded
+end
+
+local function hasLineOfSight(character: Model, playerRoot: BasePart, target: Model, map: Folder?): boolean
+	if isDefeatedNpc(target) then
+		return false
+	end
 	local targetRoot = getTargetRoot(target)
 	if not targetRoot then
 		return false
@@ -352,24 +406,35 @@ local function hasLineOfSight(character: Model, playerRoot: BasePart, target: Mo
 
 	local origin = playerRoot.Position + Vector3.new(0, 1.5, 0)
 	local targetPosition = targetRoot.Position + Vector3.new(0, 0.5, 0)
-	local raycastParams = RaycastParams.new()
-	raycastParams.FilterType = Enum.RaycastFilterType.Exclude
-	local excluded: { Instance } = { character }
-	local claimPoints = Workspace:FindFirstChild("FNABKBaseClaimPoints")
-	if claimPoints then table.insert(excluded, claimPoints) end
-	raycastParams.FilterDescendantsInstances = excluded
-	raycastParams.IgnoreWater = true
-	-- Do not set RespectCanCollide: enemy parts have CanCollide=false.
+	local rayVector = targetPosition - origin
+	if rayVector.Magnitude < 0.001 then
+		return true
+	end
 
-	local result = Workspace:Raycast(origin, targetPosition - origin, raycastParams)
-	return result ~= nil and result.Instance:IsDescendantOf(target)
-end
+	-- Phase A (World Occlusion): RespectCanCollide=true excluding characters/NPCs so foliage/corpses never block LOS.
+	local worldParams = RaycastParams.new()
+	worldParams.FilterType = Enum.RaycastFilterType.Exclude
+	worldParams.FilterDescendantsInstances = collectWorldExclusions(character, target, map)
+	worldParams.RespectCanCollide = true
+	worldParams.IgnoreWater = true
 
-local function isKnownNpc(target: Model, map: Folder): boolean
-	local npcType = target:GetAttribute("NPCType")
-	return target:IsDescendantOf(map)
-		and target.PrimaryPart ~= nil
-		and (npcType == "Mimic" or npcType == "Student" or npcType == "Creature" or npcType == "Machine")
+	local worldHit = Workspace:Raycast(origin, rayVector, worldParams)
+	local worldDist = if worldHit then worldHit.Distance else math.huge
+
+	-- Phase B (Target Hitbox): RespectCanCollide=false restricted to the living target model.
+	local hitboxParams = RaycastParams.new()
+	hitboxParams.FilterType = Enum.RaycastFilterType.Include
+	hitboxParams.FilterDescendantsInstances = { target }
+	hitboxParams.RespectCanCollide = false
+	hitboxParams.IgnoreWater = true
+
+	local hitboxHit = Workspace:Raycast(origin, rayVector, hitboxParams)
+	if hitboxHit then
+		return hitboxHit.Distance <= worldDist
+	end
+
+	-- If origin is already inside targetRoot, Raycast may return nil; allow only when no world wall blocks the segment.
+	return worldHit == nil
 end
 
 local function nearbyNpc(character: Model, root: BasePart, map: Folder, range: number): Model?
@@ -380,13 +445,13 @@ local function nearbyNpc(character: Model, root: BasePart, map: Folder, range: n
 	facing = facing.Unit
 	for _, candidate in ipairs(map:GetDescendants()) do
 		if not candidate:IsA("Model") or not isKnownNpc(candidate, map) then continue end
-		if candidate:GetAttribute("MimicState") == "Defeated" or candidate:GetAttribute("EnemyState") == "Defeated" then continue end
+		if isDefeatedNpc(candidate) then continue end
 		local targetRoot = candidate.PrimaryPart :: BasePart
 		local offset = targetRoot.Position - root.Position
 		local horizontal = Vector3.new(offset.X, 0, offset.Z)
-		local distance = offset.Magnitude
-		if distance <= nearestDistance and horizontal.Magnitude > 0.01
-			and facing:Dot(horizontal.Unit) >= 0.5 and hasLineOfSight(character, root, candidate) then
+		local distance = getSurfaceDistance(root, targetRoot)
+		local facingOk = horizontal.Magnitude <= 0.01 or facing:Dot(horizontal.Unit) >= 0.5
+		if distance <= nearestDistance and facingOk and hasLineOfSight(character, root, candidate, map) then
 			nearest, nearestDistance = candidate, distance
 		end
 	end
@@ -512,29 +577,6 @@ function CombatService.Start(map: Folder, mimic: Model, config: CombatConfig, ap
 		end
 		lastRemoteAt[player] = now
 
-		if targetIntent ~= nil and typeof(targetIntent) ~= "Instance" then
-			respond(player, "Rejected", "Invalid target")
-			return
-		end
-		if typeof(targetIntent) == "Instance" and not targetIntent:IsA("Model") then
-			respond(player, "Rejected", "Invalid target")
-			return
-		end
-
-		local targetModel = targetIntent :: Model?
-		local targetPlayer = if targetModel then Players:GetPlayerFromCharacter(targetModel) else nil
-		if targetModel and not targetPlayer and not isKnownNpc(targetModel, map) then
-			respond(player, "Rejected", "Unknown NPC")
-			return
-		end
-		if targetPlayer then
-			local _, _, targetRoot = isPlayerAlive(targetPlayer)
-			if targetPlayer == player or not targetRoot or targetPlayer.Character ~= targetModel then
-				respond(player, "Rejected", "Invalid teammate")
-				return
-			end
-		end
-
 		local character, _, playerRoot = isPlayerAlive(player)
 		if not character or not playerRoot then
 			respond(player, "Rejected", "Player is not alive")
@@ -560,35 +602,58 @@ function CombatService.Start(map: Folder, mimic: Model, config: CombatConfig, ap
 		batonSwing:FireAllClients(player, step)
 		player:SetAttribute("FNABKImmuneUntil", nil)
 
-		-- ponytail: one nearby target in a 120-degree forward arc; replace with a validated swept hitbox if melee expands.
-		if not targetModel then targetModel = nearbyNpc(character, playerRoot, map, config.batonRangeStuds) end
+		-- Validate client targetIntent; if invalid/out-of-range/blocked, fall back to nearest valid in-range living NPC.
+		local targetModel: Model? = nil
+		local targetPlayer: Player? = nil
+		local intentFailureCode: string? = nil
+
+		if typeof(targetIntent) == "Instance" and targetIntent:IsA("Model") then
+			local candidatePlayer = Players:GetPlayerFromCharacter(targetIntent)
+			if candidatePlayer then
+				local _, _, candidateRoot = isPlayerAlive(candidatePlayer)
+				if candidatePlayer ~= player and candidateRoot and candidatePlayer.Character == targetIntent then
+					local dist = getSurfaceDistance(playerRoot, candidateRoot)
+					if dist > config.batonRangeStuds then
+						intentFailureCode = "OutOfRange"
+					elseif not isFacing(playerRoot, candidateRoot) then
+						intentFailureCode = "Miss"
+					elseif not hasLineOfSight(character, playerRoot, targetIntent, map) then
+						intentFailureCode = "Blocked"
+					else
+						targetModel = targetIntent
+						targetPlayer = candidatePlayer
+					end
+				end
+			elseif isKnownNpc(targetIntent, map) and not isDefeatedNpc(targetIntent) then
+				local candidateRoot = getTargetRoot(targetIntent)
+				if candidateRoot then
+					local dist = getSurfaceDistance(playerRoot, candidateRoot)
+					if dist > config.batonRangeStuds then
+						intentFailureCode = "OutOfRange"
+					elseif not isFacing(playerRoot, candidateRoot) then
+						intentFailureCode = "Miss"
+					elseif not hasLineOfSight(character, playerRoot, targetIntent, map) then
+						intentFailureCode = "Blocked"
+					else
+						targetModel = targetIntent
+					end
+				end
+			end
+		end
+
 		if not targetModel then
-			respond(player, "Miss")
+			targetModel = nearbyNpc(character, playerRoot, map, config.batonRangeStuds)
+			targetPlayer = nil
+		end
+		if not targetModel then
+			respond(player, intentFailureCode or "Miss")
 			return
 		end
 		local target = targetModel :: Model
 		local npcType = target:GetAttribute("NPCType")
-		if target:GetAttribute("MimicState") == "Defeated" or target:GetAttribute("EnemyState") == "Defeated" then
-			respond(player, "Miss", "Mimic already defeated")
-			return
-		end
-
 		local targetRoot = getTargetRoot(target)
 		if not targetRoot then
-			respond(player, "Rejected", "Target has no root")
-			return
-		end
-		local distance = (targetRoot.Position - playerRoot.Position).Magnitude
-		if distance > config.batonRangeStuds then
-			respond(player, "OutOfRange")
-			return
-		end
-		if targetIntent ~= nil and not isFacing(playerRoot, targetRoot) then
-			respond(player, "Miss", "Not facing target")
-			return
-		end
-		if not hasLineOfSight(character, playerRoot, target) then
-			respond(player, "Blocked")
+			respond(player, "Miss")
 			return
 		end
 		if targetPlayer then

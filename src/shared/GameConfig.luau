@@ -69,5 +69,12 @@ local GameConfig = {
     baseProposalExpireSeconds = 40,
     -- Keep false until custom animation assets are published to the shared project Roblox Group.
     enablePrivateCustomAnimations = false,
+    -- Sprint 13 (CR-030) campus encounter pacing, safe-distance, and active-cap defaults.
+    campusEncounterIntervalSeconds = 12,
+    campusEncounterMinPlayerDistance = 45,
+    campusEncounterMinGateDistance = 40,
+    campusEncounterMinBaseDistance = 55,
+    campusEncounterMaxActiveDay = 6,
+    campusEncounterMaxActiveNight = 10,
 }
 return table.freeze(GameConfig)

@@ -342,15 +342,56 @@ function FirearmService.Start(ctx: Context)
 				Debris:AddItem(sound, 3)
 			end
 
-			local params = RaycastParams.new()
-			local filter: { Instance } = { character }
+			local worldExclude: { Instance } = { character }
+			local seenExclude: { [Instance]: boolean } = { [character] = true }
+			local livingTargets: { Instance } = {}
 			local claimPoints = Workspace:FindFirstChild("FNABKBaseClaimPoints")
 			if claimPoints then
-				table.insert(filter, claimPoints)
+				table.insert(worldExclude, claimPoints)
 			end
-			-- Do not set RespectCanCollide: enemy parts are CanCollide=false and must remain hittable.
-			params.FilterType = Enum.RaycastFilterType.Exclude
-			params.FilterDescendantsInstances = filter
+			for _, otherPlayer in ipairs(Players:GetPlayers()) do
+				local otherChar = otherPlayer.Character
+				if otherChar and not seenExclude[otherChar] then
+					seenExclude[otherChar] = true
+					table.insert(worldExclude, otherChar)
+					if otherPlayer ~= player then
+						local _, _, otherRoot = activeCharacter(otherPlayer)
+						if otherRoot then
+							table.insert(livingTargets, otherChar)
+						end
+					end
+				end
+			end
+			for _, descendant in ipairs(map:GetDescendants()) do
+				if descendant:IsA("Model") then
+					local npcType = descendant:GetAttribute("NPCType")
+					if npcType == "Student" or npcType == "Mimic" or npcType == "Creature" or npcType == "Machine" then
+						if not seenExclude[descendant] then
+							seenExclude[descendant] = true
+							table.insert(worldExclude, descendant)
+						end
+						if descendant:GetAttribute("MimicState") ~= "Defeated"
+							and descendant:GetAttribute("EnemyState") ~= "Defeated" then
+							table.insert(livingTargets, descendant)
+						end
+					end
+				end
+			end
+
+			-- Phase A (World Occlusion): RespectCanCollide=true so non-collidable foliage/corpses never block shots.
+			local worldParams = RaycastParams.new()
+			worldParams.FilterType = Enum.RaycastFilterType.Exclude
+			worldParams.FilterDescendantsInstances = worldExclude
+			worldParams.RespectCanCollide = true
+			worldParams.IgnoreWater = true
+
+			-- Phase B (Target Hitbox): RespectCanCollide=false restricted to living NPCs and living players.
+			local hitboxParams = RaycastParams.new()
+			hitboxParams.FilterType = Enum.RaycastFilterType.Include
+			hitboxParams.FilterDescendantsInstances = livingTargets
+			hitboxParams.RespectCanCollide = false
+			hitboxParams.IgnoreWater = true
+
 			local origin = root.Position + Vector3.new(0, 1.5, 0)
 			local unitDirection = direction.Unit
 			-- lookAt with a parallel up vector yields NaN axes (straight up/down shots).
@@ -368,24 +409,32 @@ function FirearmService.Start(ctx: Context)
 					then unitDirection
 					else (unitDirection + aim.RightVector * math.cos(angle) * 0.025 + aim.UpVector * math.sin(angle) * 0.025).Unit
 				local range = if pellets == 1 then 300 else 65
-				local hit = Workspace:Raycast(origin, ray * range, params)
-				table.insert(endPositions, if hit then hit.Position else origin + ray * range)
-				local instance = hit and hit.Instance
-				while instance and instance ~= Workspace do
-					if instance:IsA("Model")
-						and (Players:GetPlayerFromCharacter(instance)
-							or (instance:IsDescendantOf(map)
-								and (instance:GetAttribute("NPCType") == "Student"
-									or instance:GetAttribute("NPCType") == "Mimic"
-									or instance:GetAttribute("NPCType") == "Creature"
-									or instance:GetAttribute("NPCType") == "Machine"))) then
-						local damage = if pellets == 1
-							then (if state.kind == "Rifle" then 35 else 25)
-							else Firearm.shotgunPelletDamage((hit :: RaycastResult).Distance)
-						totals[instance] = (totals[instance] or 0) + damage
-						break
+				local worldHit = Workspace:Raycast(origin, ray * range, worldParams)
+				local worldDist = if worldHit then worldHit.Distance else range
+				local hitboxHit = if #livingTargets > 0
+					then Workspace:Raycast(origin, ray * range, hitboxParams)
+					else nil
+				if hitboxHit and hitboxHit.Distance <= worldDist then
+					table.insert(endPositions, hitboxHit.Position)
+					local instance: Instance? = hitboxHit.Instance
+					while instance and instance ~= Workspace do
+						if instance:IsA("Model")
+							and (Players:GetPlayerFromCharacter(instance)
+								or (instance:IsDescendantOf(map)
+									and (instance:GetAttribute("NPCType") == "Student"
+										or instance:GetAttribute("NPCType") == "Mimic"
+										or instance:GetAttribute("NPCType") == "Creature"
+										or instance:GetAttribute("NPCType") == "Machine"))) then
+							local damage = if pellets == 1
+								then (if state.kind == "Rifle" then 35 else 25)
+								else Firearm.shotgunPelletDamage(hitboxHit.Distance)
+							totals[instance] = (totals[instance] or 0) + damage
+							break
+						end
+						instance = instance.Parent
 					end
-					instance = instance.Parent
+				else
+					table.insert(endPositions, if worldHit then worldHit.Position else origin + ray * range)
 				end
 			end
 

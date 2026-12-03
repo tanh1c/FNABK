@@ -208,12 +208,12 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 			ray.FilterType, ray.FilterDescendantsInstances, ray.RespectCanCollide = Enum.RaycastFilterType.Exclude, ignored, true
 			local overlap = OverlapParams.new()
 			overlap.FilterType, overlap.FilterDescendantsInstances, overlap.RespectCanCollide = Enum.RaycastFilterType.Exclude, ignored, true
-			for attempt = 0, 35 do
+			for attempt = 0, 47 do
 				local direction = angle + (attempt % 12) * math.pi / 6
 				local radius = 35 + math.floor(attempt / 12) * 8
 				local candidate = basePosition + Vector3.new(math.cos(direction) * radius, 10, math.sin(direction) * radius)
 				local floor = Workspace:Raycast(candidate, Vector3.new(0, -30, 0), ray)
-				if floor and math.abs(floor.Position.Y - basePosition.Y) <= 3 then
+				if floor and math.abs(floor.Position.Y - basePosition.Y) <= 10 then
 					local position = floor.Position + Vector3.new(0, 2.1, 0)
 					local occupied = false
 					for _, player in ipairs(Players:GetPlayers()) do
@@ -238,7 +238,16 @@ function WaveService.Start(map: Folder, events: BindableEvent, applyDamage: (Pla
 					fullSince = nil
 					local angle = (spawned + 1) * 2.4
 					local position = spawnPosition(angle)
-					if not position then task.wait(1); continue end
+					if not position then
+						task.wait(0.25)
+						if generation ~= wave then break end
+						position = spawnPosition(angle + math.pi / 12)
+					end
+					if not position then
+						warn("[FNABK][Wave] Dropping wave enemy after retry; no valid spawn position near base")
+						spawned += 1
+						continue
+					end
 					spawned += 1
 					local enemy = Instance.new("Model")
 					local kind = composition[spawned]

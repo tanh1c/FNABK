@@ -961,32 +961,121 @@ local function equippedBaton(): boolean
 	return baton ~= nil and baton:IsA("Tool")
 end
 
+local function isAimNpcModel(model: Model): boolean
+	local npcType = model:GetAttribute("NPCType")
+	return npcType == "Mimic" or npcType == "Student" or npcType == "Creature" or npcType == "Machine"
+end
+
+local function isLivingOtherPlayer(otherPlayer: Player): boolean
+	if otherPlayer == localPlayer then
+		return false
+	end
+	local character = otherPlayer.Character
+	if not character then
+		return false
+	end
+	if otherPlayer:GetAttribute("FNABKDowned") == true
+		or otherPlayer:GetAttribute("FNABKEliminated") == true
+		or character:GetAttribute("FNABKDowned") == true
+		or character:GetAttribute("FNABKEliminated") == true then
+		return false
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	return humanoid ~= nil and humanoid.Health > 0
+end
+
 local function getAimedNpc(includePlayers: boolean?): Model?
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return nil
 	end
 
-	local mousePosition = UserInputService:GetMouseLocation()
-	local unitRay = camera:ViewportPointToRay(mousePosition.X, mousePosition.Y)
-	local raycastParams = RaycastParams.new()
-	raycastParams.FilterType = Enum.RaycastFilterType.Exclude
-	raycastParams.FilterDescendantsInstances = if localPlayer.Character then { localPlayer.Character } else {}
-	raycastParams.IgnoreWater = true
+	local aimScreen = if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+		then camera.ViewportSize * 0.5
+		else UserInputService:GetMouseLocation()
+	local unitRay = camera:ViewportPointToRay(aimScreen.X, aimScreen.Y)
+	local maxRange = 250
 
-	local result = Workspace:Raycast(unitRay.Origin, unitRay.Direction * 250, raycastParams)
-	if not result then
+	local worldExclude: { Instance } = {}
+	local seenExclude: { [Instance]: boolean } = {}
+	local livingTargets: { Instance } = {}
+
+	local function addExclude(inst: Instance?)
+		if inst and not seenExclude[inst] then
+			seenExclude[inst] = true
+			table.insert(worldExclude, inst)
+		end
+	end
+
+	addExclude(localPlayer.Character)
+	addExclude(Workspace:FindFirstChild("FNABKBaseClaimPoints"))
+
+	for _, otherPlayer in ipairs(Players:GetPlayers()) do
+		local otherChar = otherPlayer.Character
+		if otherChar then
+			addExclude(otherChar)
+			if includePlayers and isLivingOtherPlayer(otherPlayer) then
+				table.insert(livingTargets, otherChar)
+			end
+		end
+	end
+
+	local function scanContainer(container: Instance?)
+		if not container then
+			return
+		end
+		for _, descendant in ipairs(container:GetDescendants()) do
+			if descendant:IsA("Model") and isAimNpcModel(descendant) then
+				addExclude(descendant)
+				if descendant:GetAttribute("MimicState") ~= "Defeated"
+					and descendant:GetAttribute("EnemyState") ~= "Defeated" then
+					table.insert(livingTargets, descendant)
+				end
+			end
+		end
+	end
+
+	scanContainer(Workspace:FindFirstChild("FNABKGraybox"))
+	scanContainer(Workspace:FindFirstChild("FNABKWaveEnemies"))
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child:IsA("Model") and isAimNpcModel(child) then
+			addExclude(child)
+			if child:GetAttribute("MimicState") ~= "Defeated"
+				and child:GetAttribute("EnemyState") ~= "Defeated" then
+				table.insert(livingTargets, child)
+			end
+		end
+	end
+
+	if #livingTargets == 0 then
 		return nil
 	end
 
-	local instance: Instance? = result.Instance
+	local worldParams = RaycastParams.new()
+	worldParams.FilterType = Enum.RaycastFilterType.Exclude
+	worldParams.FilterDescendantsInstances = worldExclude
+	worldParams.RespectCanCollide = true
+	worldParams.IgnoreWater = true
+	local worldHit = Workspace:Raycast(unitRay.Origin, unitRay.Direction * maxRange, worldParams)
+	local worldDist = if worldHit then worldHit.Distance else maxRange
+
+	local hitboxParams = RaycastParams.new()
+	hitboxParams.FilterType = Enum.RaycastFilterType.Include
+	hitboxParams.FilterDescendantsInstances = livingTargets
+	hitboxParams.RespectCanCollide = false
+	hitboxParams.IgnoreWater = true
+	local hitboxHit = Workspace:Raycast(unitRay.Origin, unitRay.Direction * maxRange, hitboxParams)
+	if not hitboxHit or hitboxHit.Distance > worldDist then
+		return nil
+	end
+
+	local instance: Instance? = hitboxHit.Instance
 	while instance and instance ~= Workspace do
 		if instance:IsA("Model") then
 			if includePlayers and Players:GetPlayerFromCharacter(instance) then
 				return instance
 			end
-			local npcType = instance:GetAttribute("NPCType")
-			if npcType == "Mimic" or npcType == "Student" or npcType == "Creature" or npcType == "Machine" then
+			if isAimNpcModel(instance) then
 				return instance
 			end
 		end
